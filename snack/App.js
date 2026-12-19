@@ -1,9 +1,183 @@
 // App.js
-import React18, { useEffect as useEffect6 } from "react";
-import { View as View17, Pressable as Pressable9, ActivityIndicator } from "react-native";
-import { NavigationContainer, DarkTheme } from "@react-navigation/native";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import React19, { useEffect as useEffect7 } from "react";
+import { View as View18, Pressable as Pressable9, ActivityIndicator } from "react-native";
+
+// snack-shims/react-navigation.js
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+  Children,
+  isValidElement,
+  Fragment
+} from "react";
+import { View, Animated, Dimensions, BackHandler, Platform, StyleSheet, Easing } from "react-native";
+var DarkTheme = {
+  dark: true,
+  colors: { primary: "#7C5CFF", background: "#080C15", card: "#111827", text: "#FFFFFF", border: "#262D3D", notification: "#7C5CFF" },
+  fonts: {}
+};
+var NavCtx = createContext(null);
+function flattenScreens(children) {
+  const out = [];
+  Children.forEach(children, (c) => {
+    if (!isValidElement(c)) return;
+    if (c.type === Fragment) {
+      out.push(...flattenScreens(c.props.children));
+      return;
+    }
+    out.push(c.props);
+  });
+  return out;
+}
+function NavigationContainer({ children }) {
+  return <View style={{ flex: 1 }}>{children}</View>;
+}
+function useFocusEffect(effect) {
+  useEffect(() => effect(), [effect]);
+}
+var seq = 0;
+var mk = (name, params) => ({ key: `${name}-${++seq}`, name, params });
+var native = Platform.OS !== "web";
+function StackCard({ animation, first, children, top, visible, onSettled }) {
+  const width = Dimensions.get("window").width;
+  const height = Dimensions.get("window").height;
+  const a = useRef(new Animated.Value(first ? 1 : 0)).current;
+  useEffect(() => {
+    if (!first) Animated.timing(a, { toValue: 1, duration: 260, easing: Easing.bezier(0.2, 0, 0, 1), useNativeDriver: native }).start(() => onSettled && onSettled());
+    else if (onSettled) onSettled();
+  }, [a, first]);
+  let anim = { transform: [{ translateX: a.interpolate({ inputRange: [0, 1], outputRange: [width, 0] }) }] };
+  if (animation === "fade") anim = { opacity: a };
+  if (animation === "slide_from_bottom") anim = { transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] };
+  return <Animated.View pointerEvents={top ? "auto" : "none"} style={[StyleSheet.absoluteFill, { display: visible ? "flex" : "none" }, anim]}>
+      {children}
+    </Animated.View>;
+}
+function createNativeStackNavigator() {
+  function Screen2() {
+    return null;
+  }
+  function Navigator({ children, screenOptions = {} }) {
+    const screens = flattenScreens(children);
+    const names = screens.map((s) => s.name);
+    const namesKey = names.join("|");
+    const [stack, setStack] = useState(() => [mk(names[0])]);
+    const [settled, setSettled] = useState(null);
+    const tabsRef = useRef(null);
+    useEffect(() => {
+      setStack((prev) => prev.every((r) => names.includes(r.name)) ? prev : [mk(names[0])]);
+    }, [namesKey]);
+    const ctrl = useMemo(() => {
+      const switchTabs = (name, params) => tabsRef.current && tabsRef.current.switchTab(name, params);
+      const api = {
+        navigate(name, params) {
+          const tabs = tabsRef.current;
+          if (tabs && tabs.names.includes(name)) {
+            setStack((prev) => prev.slice(0, 1));
+            switchTabs(name, params);
+            return;
+          }
+          setStack((prev) => {
+            const i = prev.findIndex((r) => r.name === name);
+            if (i >= 0) {
+              const next = prev.slice(0, i + 1);
+              if (params && !params.screen) next[i] = { ...next[i], params };
+              return next;
+            }
+            return [...prev, mk(name, params)];
+          });
+          if (params && params.screen) switchTabs(params.screen, params.params);
+        },
+        goBack() {
+          setStack((prev) => prev.length > 1 ? prev.slice(0, -1) : prev);
+        },
+        replace(name, params) {
+          setStack((prev) => [...prev.slice(0, -1), mk(name, params)]);
+        },
+        canGoBack: () => true,
+        emit: () => ({ defaultPrevented: false }),
+        registerTabs(t2) {
+          tabsRef.current = t2;
+        }
+      };
+      return api;
+    }, []);
+    const stackRef = useRef(stack);
+    stackRef.current = stack;
+    useEffect(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (stackRef.current.length > 1) {
+          ctrl.goBack();
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, [ctrl]);
+    return <NavCtx.Provider value={ctrl}>
+        <View style={[{ flex: 1 }, screenOptions.contentStyle]}>
+          {stack.map((route, i) => {
+      const def = screens.find((s) => s.name === route.name);
+      if (!def) return null;
+      const Comp = def.component;
+      const animation = def.options && def.options.animation || screenOptions.animation || "slide_from_right";
+      const top = i === stack.length - 1;
+      const topKey = stack[stack.length - 1].key;
+      const visible = top || i === stack.length - 2 && settled !== topKey;
+      return <StackCard key={route.key} first={i === 0} animation={animation} top={top} visible={visible} onSettled={top ? () => setSettled(route.key) : void 0}>
+                <View style={[{ flex: 1 }, screenOptions.contentStyle]}>
+                  <Comp navigation={ctrl} route={route} />
+                </View>
+              </StackCard>;
+    })}
+        </View>
+      </NavCtx.Provider>;
+  }
+  return { Navigator, Screen: Screen2 };
+}
+function createBottomTabNavigator() {
+  function Screen2() {
+    return null;
+  }
+  function Navigator({ children, tabBar, screenOptions = {} }) {
+    const screens = flattenScreens(children);
+    const names = screens.map((s) => s.name);
+    const namesKey = names.join("|");
+    const root = useContext(NavCtx);
+    const [index, setIndex] = useState(0);
+    const [params, setParams] = useState({});
+    const [visited, setVisited] = useState({ 0: true });
+    const switchTab = useCallback((name, p) => {
+      const i = names.indexOf(name);
+      if (i < 0) return;
+      setIndex(i);
+      setVisited((v) => ({ ...v, [i]: true }));
+      if (p !== void 0) setParams((prev) => ({ ...prev, [name]: p }));
+    }, [namesKey]);
+    useEffect(() => {
+      root.registerTabs({ names, switchTab });
+      return () => root.registerTabs(null);
+    }, [root, switchTab]);
+    const routes = names.map((n) => ({ key: `tab-${n}`, name: n, params: params[n] }));
+    const tabNav = useMemo(() => ({ ...root, navigate: (name, p) => root.navigate(name, p), emit: () => ({ defaultPrevented: false }) }), [root]);
+    return <View style={{ flex: 1 }}>
+        <View style={{ flex: 1 }}>
+          {screens.map((s, i) => visited[i] ? <View key={s.name} style={[StyleSheet.absoluteFill, screenOptions.sceneStyle, { display: i === index ? "flex" : "none" }]}>
+              <s.component navigation={tabNav} route={routes[i]} />
+            </View> : null)}
+        </View>
+        {tabBar ? tabBar({ state: { index, routes }, navigation: tabNav, descriptors: {} }) : null}
+      </View>;
+  }
+  return { Navigator, Screen: Screen2 };
+}
+
+// App.js
 import { SafeAreaProvider, useSafeAreaInsets as useSafeAreaInsets4 } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useFonts, Inter_400Regular, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold } from "@expo-google-fonts/inter";
@@ -78,7 +252,7 @@ var categoryArt = {
 var CATEGORIES = ["Cricket", "Cinema", "Tech", "Hot Takes", "Everyday"];
 
 // src/store.js
-import React, { createContext, useContext, useMemo, useReducer, useEffect } from "react";
+import React2, { createContext as createContext2, useContext as useContext2, useMemo as useMemo2, useReducer, useEffect as useEffect2 } from "react";
 
 // src/data.js
 var DAILY_DONE_BEFORE = 2;
@@ -737,19 +911,19 @@ function reducer(state, action) {
       return state;
   }
 }
-var Ctx = createContext(null);
+var Ctx = createContext2(null);
 function StoreProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, void 0, initialState);
-  useEffect(() => {
+  useEffect2(() => {
     if (!state.toast) return void 0;
     const id = setTimeout(() => dispatch({ type: "CLEAR_TOAST" }), 2400);
     return () => clearTimeout(id);
   }, [state.toast]);
-  const value = useMemo(() => ({ state, dispatch }), [state]);
+  const value = useMemo2(() => ({ state, dispatch }), [state]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 function useStore() {
-  return useContext(Ctx);
+  return useContext2(Ctx);
 }
 function getStats(state) {
   const resolved = baseStats.resolved + state.sessionResolved;
@@ -778,19 +952,19 @@ var fmtK = (n) => n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}k` : `${n}`;
 var fmtNum = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 // src/ui.js
-import React2, { useEffect as useEffect2, useRef } from "react";
+import React3, { useEffect as useEffect3, useRef as useRef2 } from "react";
 import {
-  View,
+  View as View2,
   Text,
   Pressable,
   ScrollView,
-  StyleSheet,
-  Animated,
+  StyleSheet as StyleSheet2,
+  Animated as Animated2,
   Modal,
   TextInput,
   KeyboardAvoidingView,
-  Platform,
-  Easing
+  Platform as Platform2,
+  Easing as Easing2
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -801,7 +975,7 @@ var setHapticsEnabled = (v) => {
   hapticsOn = v;
 };
 function haptic(kind = "light") {
-  if (!hapticsOn || Platform.OS === "web") return;
+  if (!hapticsOn || Platform2.OS === "web") return;
   try {
     if (kind === "success") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     else if (kind === "warning") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -820,7 +994,7 @@ var TAB_BAR_HEIGHT = 64;
 function Screen({ header, children, scroll = true, tabBar = false, contentStyle, scrollRef, scrollEnabled = true, footer }) {
   const insets = useSafeAreaInsets();
   const bottomPad = (tabBar ? 0 : insets.bottom) + space.xl;
-  return <View style={styles.screen}>
+  return <View2 style={styles.screen}>
       {header}
       {scroll ? <ScrollView
     ref={scrollRef}
@@ -830,29 +1004,29 @@ function Screen({ header, children, scroll = true, tabBar = false, contentStyle,
     showsVerticalScrollIndicator={false}
   >
           {children}
-        </ScrollView> : <View style={[{ flex: 1, paddingBottom: bottomPad }, contentStyle]}>{children}</View>}
-      {footer ? <View style={[styles.footer, { paddingBottom: (tabBar ? 0 : insets.bottom) + space.md }]}>{footer}</View> : null}
-    </View>;
+        </ScrollView> : <View2 style={[{ flex: 1, paddingBottom: bottomPad }, contentStyle]}>{children}</View2>}
+      {footer ? <View2 style={[styles.footer, { paddingBottom: (tabBar ? 0 : insets.bottom) + space.md }]}>{footer}</View2> : null}
+    </View2>;
 }
 function Header({ title, subtitle, onBack, left, right, logo }) {
   const insets = useSafeAreaInsets();
-  return <View style={[styles.header, { paddingTop: insets.top + space.md }]}>
-      <View style={styles.headerLeft}>
+  return <View2 style={[styles.header, { paddingTop: insets.top + space.md }]}>
+      <View2 style={styles.headerLeft}>
         {onBack ? <IconBtn icon="arrow-left" onPress={onBack} label="Back" /> : null}
         {logo ? <Logo /> : null}
         {left}
-        <View style={{ flexShrink: 1 }}>
+        <View2 style={{ flexShrink: 1 }}>
           {title ? <T v="title" numberOfLines={1} style={{ fontSize: 18, lineHeight: 22 }}>{title}</T> : null}
           {subtitle ? <T v="bodySm" c={colors.textSecondary} numberOfLines={2}>{subtitle}</T> : null}
-        </View>
-      </View>
-      {right ? <View style={styles.headerRight}>{right}</View> : null}
-    </View>;
+        </View2>
+      </View2>
+      {right ? <View2 style={styles.headerRight}>{right}</View2> : null}
+    </View2>;
 }
 function Logo({ size = 32 }) {
-  return <View style={{ width: size, height: size, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+  return <View2 style={{ width: size, height: size, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
       <T v="title" c={colors.onPrimary} style={{ fontSize: size * 0.5, lineHeight: size * 0.62, fontFamily: "Inter_800ExtraBold" }}>C</T>
-    </View>;
+    </View2>;
 }
 function IconBtn({ icon, onPress, label, badge, size = 36, tone = "default" }) {
   const bg = tone === "primary" ? colors.primaryContainer : colors.surfaceCard;
@@ -867,7 +1041,7 @@ function IconBtn({ icon, onPress, label, badge, size = 36, tone = "default" }) {
     style={({ pressed }) => [{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, borderWidth: 1, borderColor: pressed ? colors.borderStrong : colors.border, alignItems: "center", justifyContent: "center" }]}
   >
       <Icon name={icon} size={size * 0.5} color={tone === "primary" ? colors.onPrimaryContainer : colors.onSurface} />
-      {badge ? <View style={styles.badgeDot}>{typeof badge === "number" ? <T v="monoSm" c={colors.onPrimary} style={{ fontSize: 10, lineHeight: 12 }}>{badge > 9 ? "9+" : badge}</T> : null}</View> : null}
+      {badge ? <View2 style={styles.badgeDot}>{typeof badge === "number" ? <T v="monoSm" c={colors.onPrimary} style={{ fontSize: 10, lineHeight: 12 }}>{badge > 9 ? "9+" : badge}</T> : null}</View2> : null}
     </Pressable>;
 }
 var BTN = {
@@ -883,9 +1057,9 @@ var BTN = {
 function Btn({ title, onPress, variant = "primary", icon, iconRight, size = "md", disabled, style, full, haptics = "light" }) {
   const v = BTN[variant];
   const pad = size === "sm" ? { paddingVertical: 8, paddingHorizontal: 12 } : size === "lg" ? { paddingVertical: 16, paddingHorizontal: 20 } : { paddingVertical: 12, paddingHorizontal: 16 };
-  const scale = useRef(new Animated.Value(1)).current;
-  const to = (val) => Animated.timing(scale, { toValue: val, duration: motion.stateChange, useNativeDriver: Platform.OS !== "web" }).start();
-  return <Animated.View style={[{ transform: [{ scale }] }, full && { flex: 1 }, style]}>
+  const scale = useRef2(new Animated2.Value(1)).current;
+  const to = (val) => Animated2.timing(scale, { toValue: val, duration: motion.stateChange, useNativeDriver: Platform2.OS !== "web" }).start();
+  return <Animated2.View style={[{ transform: [{ scale }] }, full && { flex: 1 }, style]}>
       <Pressable
     disabled={disabled}
     onPressIn={() => to(0.97)}
@@ -902,7 +1076,7 @@ function Btn({ title, onPress, variant = "primary", icon, iconRight, size = "md"
         <T v={size === "sm" ? "label" : "labelLg"} c={v.fg} numberOfLines={1}>{title}</T>
         {iconRight ? <Icon name={iconRight} size={size === "sm" ? 15 : 18} color={v.fg} /> : null}
       </Pressable>
-    </Animated.View>;
+    </Animated2.View>;
 }
 function Chip({ label, selected, onPress, icon, small }) {
   return <Pressable
@@ -937,38 +1111,38 @@ var BADGE = {
 };
 function Badge({ label, tone = "primary", icon, mono, style }) {
   const [bg, fg] = BADGE[tone];
-  return <View style={[styles.badge, { backgroundColor: bg }, style]}>
+  return <View2 style={[styles.badge, { backgroundColor: bg }, style]}>
       {icon ? <Icon name={icon} size={12} color={fg} /> : null}
       <T v={mono ? "monoSm" : "labelSm"} c={fg} numberOfLines={1}>{label}</T>
-    </View>;
+    </View2>;
 }
 function LiveBadge({ label = "LIVE" }) {
-  return <View style={[styles.badge, { backgroundColor: colors.primary }]}>
+  return <View2 style={[styles.badge, { backgroundColor: colors.primary }]}>
       <PulseDot color={colors.onPrimary} />
       <T v="labelSm" c={colors.onPrimary}>{label}</T>
-    </View>;
+    </View2>;
 }
 function PulseDot({ color = colors.primary, size = 6 }) {
-  const a = useRef(new Animated.Value(0.3)).current;
-  useEffect2(() => {
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(a, { toValue: 1, duration: 700, useNativeDriver: Platform.OS !== "web" }),
-      Animated.timing(a, { toValue: 0.3, duration: 700, useNativeDriver: Platform.OS !== "web" })
+  const a = useRef2(new Animated2.Value(0.3)).current;
+  useEffect3(() => {
+    const loop = Animated2.loop(Animated2.sequence([
+      Animated2.timing(a, { toValue: 1, duration: 700, useNativeDriver: Platform2.OS !== "web" }),
+      Animated2.timing(a, { toValue: 0.3, duration: 700, useNativeDriver: Platform2.OS !== "web" })
     ]));
     loop.start();
     return () => loop.stop();
   }, [a]);
-  return <Animated.View style={{ width: size, height: size, borderRadius: size, backgroundColor: color, opacity: a }} />;
+  return <Animated2.View style={{ width: size, height: size, borderRadius: size, backgroundColor: color, opacity: a }} />;
 }
 function MonoPill({ label, style }) {
-  return <View style={[styles.monoPill, style]}>
+  return <View2 style={[styles.monoPill, style]}>
       <T v="mono" style={{ fontSize: 12 }}>{label}</T>
-    </View>;
+    </View2>;
 }
 function Card({ children, style, onPress, tone = "card", padded = true }) {
   const bg = tone === "secondary" ? colors.surfaceSecondary : tone === "elevated" ? colors.surfaceElevated : colors.surfaceCard;
   const base = [styles.card, { backgroundColor: bg }, padded && { padding: space.lg }, style];
-  if (!onPress) return <View style={base}>{children}</View>;
+  if (!onPress) return <View2 style={base}>{children}</View2>;
   return <Pressable onPress={() => {
     haptic("select");
     onPress();
@@ -978,14 +1152,14 @@ function Card({ children, style, onPress, tone = "card", padded = true }) {
 }
 function Media({ category = "Cricket", height = 150, children, style }) {
   const art = categoryArt[category] || categoryArt.Everyday;
-  return <View style={[{ height, overflow: "hidden" }, style]}>
-      <LinearGradient colors={art.grad} start={{ x: 0, y: 0 }} end={{ x: 0.4, y: 1 }} style={StyleSheet.absoluteFill} />
-      <View style={styles.mediaGlowA} />
-      <View style={styles.mediaGlowB} />
+  return <View2 style={[{ height, overflow: "hidden" }, style]}>
+      <LinearGradient colors={art.grad} start={{ x: 0, y: 0 }} end={{ x: 0.4, y: 1 }} style={StyleSheet2.absoluteFill} />
+      <View2 style={styles.mediaGlowA} />
+      <View2 style={styles.mediaGlowB} />
       <Icon name={art.icon} size={height * 0.78} color="rgba(255,255,255,0.06)" style={{ position: "absolute", right: -height * 0.08, bottom: -height * 0.14 }} />
-      <LinearGradient colors={["transparent", "rgba(23,29,43,0.0)", colors.surfaceCard]} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={["transparent", "rgba(23,29,43,0.0)", colors.surfaceCard]} locations={[0, 0.5, 1]} style={StyleSheet2.absoluteFill} />
       {children}
-    </View>;
+    </View2>;
 }
 var AV_COLORS = ["#3B2F6B", "#1F4A5A", "#4A2E3E", "#2F4A2E", "#4A3F22", "#26344F", "#3F2A4F"];
 function Avatar({ handle = "?", size = 40, ring }) {
@@ -994,54 +1168,54 @@ function Avatar({ handle = "?", size = 40, ring }) {
   for (let i = 0; i < clean.length; i += 1) h = (h * 31 + clean.charCodeAt(i)) % 997;
   const bg = AV_COLORS[h % AV_COLORS.length];
   const initials = clean.charAt(0).toUpperCase();
-  return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center", borderWidth: ring ? 2 : 1, borderColor: ring || colors.border }}>
+  return <View2 style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center", borderWidth: ring ? 2 : 1, borderColor: ring || colors.border }}>
       <T v="labelLg" c="#F3F4F6" style={{ fontSize: size * 0.42, lineHeight: size * 0.5, fontFamily: "Inter_700Bold" }}>{initials}</T>
-    </View>;
+    </View2>;
 }
 function SplitBar({ yes, animate = true, height = 12, showLabels = true, big = false }) {
-  const anim = useRef(new Animated.Value(animate ? 0 : 1)).current;
-  useEffect2(() => {
+  const anim = useRef2(new Animated2.Value(animate ? 0 : 1)).current;
+  useEffect3(() => {
     if (!animate) return;
     anim.setValue(0);
-    Animated.timing(anim, { toValue: 1, duration: motion.surfaceEnter * 2, easing: Easing.bezier(0.2, 0, 0, 1), useNativeDriver: false }).start();
+    Animated2.timing(anim, { toValue: 1, duration: motion.surfaceEnter * 2, easing: Easing2.bezier(0.2, 0, 0, 1), useNativeDriver: false }).start();
   }, [animate, anim]);
   const yesW = anim.interpolate({ inputRange: [0, 1], outputRange: ["50%", `${yes}%`] });
-  return <View style={{ gap: 6 }}>
-      {showLabels ? <View style={styles.rowBetween}>
+  return <View2 style={{ gap: 6 }}>
+      {showLabels ? <View2 style={styles.rowBetween}>
           <T v={big ? "h3" : "mono"} c={colors.yes} style={{ fontVariant: ["tabular-nums"] }}>{yes}% YES</T>
           <T v={big ? "h3" : "mono"} c={colors.no} style={{ fontVariant: ["tabular-nums"] }}>{100 - yes}% NO</T>
-        </View> : null}
-      <View style={{ height, borderRadius: height, overflow: "hidden", flexDirection: "row", backgroundColor: colors.no }}>
-        <Animated.View style={{ width: yesW, backgroundColor: colors.yes, borderRightWidth: 2, borderColor: colors.surfaceCard }} />
-      </View>
-    </View>;
+        </View2> : null}
+      <View2 style={{ height, borderRadius: height, overflow: "hidden", flexDirection: "row", backgroundColor: colors.no }}>
+        <Animated2.View style={{ width: yesW, backgroundColor: colors.yes, borderRightWidth: 2, borderColor: colors.surfaceCard }} />
+      </View2>
+    </View2>;
 }
 function ProgressBar({ value, color = colors.primary, height = 8, track = colors.surfaceSecondary }) {
-  return <View style={{ height, borderRadius: height, backgroundColor: track, overflow: "hidden" }}>
-      <View style={{ width: `${Math.max(0, Math.min(100, value))}%`, height, borderRadius: height, backgroundColor: color }} />
-    </View>;
+  return <View2 style={{ height, borderRadius: height, backgroundColor: track, overflow: "hidden" }}>
+      <View2 style={{ width: `${Math.max(0, Math.min(100, value))}%`, height, borderRadius: height, backgroundColor: color }} />
+    </View2>;
 }
 function SectionTitle({ title, subtitle, action, onAction }) {
-  return <View style={[styles.rowBetween, { alignItems: "flex-end" }]}>
-      <View style={{ flexShrink: 1 }}>
+  return <View2 style={[styles.rowBetween, { alignItems: "flex-end" }]}>
+      <View2 style={{ flexShrink: 1 }}>
         <T v="h3">{title}</T>
         {subtitle ? <T v="bodySm" c={colors.textSecondary}>{subtitle}</T> : null}
-      </View>
+      </View2>
       {action ? <Pressable onPress={onAction} hitSlop={8}><T v="label" c={colors.onPrimaryContainer}>{action}</T></Pressable> : null}
-    </View>;
+    </View2>;
 }
 function EmptyState({ icon = "weather-night", title, body, action, onAction }) {
   return <Card style={{ alignItems: "center", gap: space.sm, paddingVertical: space.xl }}>
-      <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primaryContainer, alignItems: "center", justifyContent: "center" }}>
+      <View2 style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primaryContainer, alignItems: "center", justifyContent: "center" }}>
         <Icon name={icon} size={24} color={colors.onPrimaryContainer} />
-      </View>
+      </View2>
       <T v="title" style={{ textAlign: "center" }}>{title}</T>
       {body ? <T v="bodySm" c={colors.textSecondary} style={{ textAlign: "center" }}>{body}</T> : null}
       {action ? <Btn title={action} onPress={onAction} variant="tonal" size="sm" style={{ marginTop: space.sm }} /> : null}
     </Card>;
 }
 function Segmented({ options, value, onChange, disabled }) {
-  return <View style={[styles.segmented, disabled && { opacity: 0.7 }]}>
+  return <View2 style={[styles.segmented, disabled && { opacity: 0.7 }]}>
       {options.map((o) => {
     const on = o.value === value;
     return <Pressable
@@ -1059,36 +1233,36 @@ function Segmented({ options, value, onChange, disabled }) {
             <T v="label" c={on ? colors.onSurface : colors.textSecondary} numberOfLines={1}>{o.label}</T>
           </Pressable>;
   })}
-    </View>;
+    </View2>;
 }
 function Sheet({ visible, onClose, title, subtitle, children }) {
   const insets = useSafeAreaInsets();
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : void 0} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior={Platform2.OS === "ios" ? "padding" : void 0} style={{ flex: 1 }}>
         <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-          <View style={styles.grabber} />
-          <View style={[styles.rowBetween, { alignItems: "flex-start" }]}>
-            <View style={{ flexShrink: 1, gap: 2 }}>
+        <View2 style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+          <View2 style={styles.grabber} />
+          <View2 style={[styles.rowBetween, { alignItems: "flex-start" }]}>
+            <View2 style={{ flexShrink: 1, gap: 2 }}>
               <T v="h3">{title}</T>
               {subtitle ? <T v="bodySm" c={colors.textSecondary}>{subtitle}</T> : null}
-            </View>
+            </View2>
             <IconBtn icon="close" onPress={onClose} label="Close" size={32} />
-          </View>
+          </View2>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.lg, paddingTop: space.lg }} style={{ maxHeight: 560 }}>
             {children}
           </ScrollView>
-        </View>
+        </View2>
       </KeyboardAvoidingView>
     </Modal>;
 }
 function Field({ label, value, onChangeText, placeholder, multiline, max, error, hint, prefix, keyboardType, autoCapitalize, autoFocus, maxLength }) {
-  return <View style={{ gap: 6 }}>
-      {label ? <View style={styles.rowBetween}>
+  return <View2 style={{ gap: 6 }}>
+      {label ? <View2 style={styles.rowBetween}>
           <T v="label" c={colors.onSurfaceSecondary}>{label}</T>
           {max ? <T v="monoSm" c={value.length > max ? colors.no : colors.textSecondary}>{value.length}/{max}</T> : null}
-        </View> : null}
-      <View style={[styles.input, multiline && { minHeight: 88, alignItems: "flex-start" }, error && { borderColor: colors.no }]}>
+        </View2> : null}
+      <View2 style={[styles.input, multiline && { minHeight: 88, alignItems: "flex-start" }, error && { borderColor: colors.no }]}>
         {prefix ? <T v="body" c={colors.textSecondary} style={{ marginRight: 8 }}>{prefix}</T> : null}
         <TextInput
     value={value}
@@ -1101,28 +1275,28 @@ function Field({ label, value, onChangeText, placeholder, multiline, max, error,
     autoFocus={autoFocus}
     maxLength={maxLength}
     selectionColor={colors.primary}
-    style={[type.body, { color: colors.onSurface, flex: 1, paddingVertical: Platform.OS === "web" ? 4 : 0, textAlignVertical: multiline ? "top" : "center", outlineStyle: "none" }]}
+    style={[type.body, { color: colors.onSurface, flex: 1, paddingVertical: Platform2.OS === "web" ? 4 : 0, textAlignVertical: multiline ? "top" : "center", outlineStyle: "none" }]}
   />
-      </View>
+      </View2>
       {error ? <T v="bodySm" c={colors.onNoContainer}>{error}</T> : hint ? <T v="bodySm" c={colors.textSecondary}>{hint}</T> : null}
-    </View>;
+    </View2>;
 }
 function Toast({ toast }) {
   const insets = useSafeAreaInsets();
-  const a = useRef(new Animated.Value(0)).current;
-  useEffect2(() => {
+  const a = useRef2(new Animated2.Value(0)).current;
+  useEffect3(() => {
     if (toast) {
       a.setValue(0);
-      Animated.timing(a, { toValue: 1, duration: motion.surfaceEnter, useNativeDriver: Platform.OS !== "web" }).start();
+      Animated2.timing(a, { toValue: 1, duration: motion.surfaceEnter, useNativeDriver: Platform2.OS !== "web" }).start();
     }
   }, [toast, a]);
   if (!toast) return null;
-  return <Animated.View pointerEvents="none" style={[styles.toast, { bottom: insets.bottom + TAB_BAR_HEIGHT + 16, opacity: a, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}>
+  return <Animated2.View pointerEvents="none" style={[styles.toast, { bottom: insets.bottom + TAB_BAR_HEIGHT + 16, opacity: a, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}>
       <Icon name="check-circle-outline" size={18} color={colors.onPrimaryContainer} />
       <T v="labelLg" c={colors.onSurface} style={{ flexShrink: 1 }}>{toast.msg}</T>
-    </Animated.View>;
+    </Animated2.View>;
 }
-var styles = StyleSheet.create({
+var styles = StyleSheet2.create({
   screen: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, paddingHorizontal: space.page, paddingBottom: space.md, backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border },
   headerLeft: { flexDirection: "row", alignItems: "center", gap: space.md, flexShrink: 1 },
@@ -1140,7 +1314,7 @@ var styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.sm },
   segmented: { flexDirection: "row", gap: 4, padding: 4, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border },
   segItem: { flex: 1, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingVertical: 9, paddingHorizontal: 8, borderRadius: radius.sm },
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" },
+  scrim: { ...StyleSheet2.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" },
   sheet: { marginTop: "auto", backgroundColor: colors.surfaceSecondary, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, borderWidth: 1, borderColor: colors.border, paddingHorizontal: space.page, paddingTop: space.sm },
   grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: colors.borderStrong, marginBottom: space.md },
   input: { flexDirection: "row", alignItems: "center", backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 11 },
@@ -1148,35 +1322,35 @@ var styles = StyleSheet.create({
 });
 
 // src/screens/OnboardingScreen.js
-import React3, { useEffect as useEffect3, useRef as useRef2, useState } from "react";
-import { View as View2, TextInput as TextInput2, Pressable as Pressable2, ScrollView as ScrollView2, KeyboardAvoidingView as KeyboardAvoidingView2, Platform as Platform2 } from "react-native";
+import React4, { useEffect as useEffect4, useRef as useRef3, useState as useState2 } from "react";
+import { View as View3, TextInput as TextInput2, Pressable as Pressable2, ScrollView as ScrollView2, KeyboardAvoidingView as KeyboardAvoidingView2, Platform as Platform3 } from "react-native";
 import { useSafeAreaInsets as useSafeAreaInsets2 } from "react-native-safe-area-context";
 import { LinearGradient as LinearGradient2 } from "expo-linear-gradient";
 function Dots({ step }) {
-  return <View2 style={{ flexDirection: "row", gap: 6 }}>
-      {[1, 2, 3].map((i) => <View2 key={i} style={{ height: 4, width: i === step ? 24 : 12, borderRadius: 2, backgroundColor: i <= step ? colors.primary : colors.borderStrong }} />)}
-    </View2>;
+  return <View3 style={{ flexDirection: "row", gap: 6 }}>
+      {[1, 2, 3].map((i) => <View3 key={i} style={{ height: 4, width: i === step ? 24 : 12, borderRadius: 2, backgroundColor: i <= step ? colors.primary : colors.borderStrong }} />)}
+    </View3>;
 }
 function OnboardingScreen() {
   const { state, dispatch } = useStore();
   const insets = useSafeAreaInsets2();
-  const [step, setStep] = useState(0);
-  const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
-  const [timer, setTimer] = useState(30);
-  const [name, setName] = useState("");
-  const [handle, setHandle] = useState("");
-  const [handleEdited, setHandleEdited] = useState(false);
-  const [city, setCity] = useState("Bengaluru");
-  const [interests, setInterests] = useState(["Cricket"]);
-  const otpRef = useRef2(null);
-  useEffect3(() => {
+  const [step, setStep] = useState2(0);
+  const [phone, setPhone] = useState2("");
+  const [otp, setOtp] = useState2("");
+  const [timer, setTimer] = useState2(30);
+  const [name, setName] = useState2("");
+  const [handle, setHandle] = useState2("");
+  const [handleEdited, setHandleEdited] = useState2(false);
+  const [city, setCity] = useState2("Bengaluru");
+  const [interests, setInterests] = useState2(["Cricket"]);
+  const otpRef = useRef3(null);
+  useEffect4(() => {
     if (step !== 2) return void 0;
     setTimer(30);
     const id = setInterval(() => setTimer((t2) => t2 > 0 ? t2 - 1 : 0), 1e3);
     return () => clearInterval(id);
   }, [step]);
-  useEffect3(() => {
+  useEffect4(() => {
     if (!handleEdited) setHandle(name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 14) + (name.trim() ? `_${city.slice(0, 3).toLowerCase()}` : ""));
   }, [name, city, handleEdited]);
   const phoneOk = /^[6-9]\d{9}$/.test(phone);
@@ -1190,105 +1364,105 @@ function OnboardingScreen() {
   };
   const toggleInterest = (c) => setInterests((cur) => cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]);
   if (step === 0) {
-    return <View2 style={{ flex: 1, backgroundColor: colors.background }}>
+    return <View3 style={{ flex: 1, backgroundColor: colors.background }}>
         <LinearGradient2 colors={["#231B42", "#0E1222", colors.background]} locations={[0, 0.45, 1]} style={{ position: "absolute", left: 0, right: 0, top: 0, height: 520 }} />
         <ScrollView2 contentContainerStyle={{ flexGrow: 1, padding: space.xl, paddingTop: insets.top + 56, paddingBottom: insets.bottom + space.xl, gap: space.xl }}>
           <Logo size={56} />
-          <View2 style={{ gap: space.md }}>
+          <View3 style={{ gap: space.md }}>
             <T v="displayLg" style={{ fontSize: 44, lineHeight: 48 }}>Call it.{"\n"}Prove it.</T>
             <T v="bodyLg" c={colors.textSecondary}>India's free opinion and Prediction IQ network. Make sharp YES/NO calls on cricket, cinema, tech and everyday life. Money-free, always.</T>
-          </View2>
-          <View2 style={{ gap: space.md }}>
+          </View3>
+          <View3 style={{ gap: space.md }}>
             {[
       ["gesture-swipe-horizontal", "Swipe today\u2019s India Pulse", "8 fresh calls every morning"],
       ["brain", "Build your Prediction IQ", "Only objectively resolved calls count"],
       ["account-group-outline", "Battle with your gang", "Weekly accuracy face-offs"]
-    ].map(([icon, title, sub]) => <View2 key={title} style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
-                <View2 style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primaryContainer, alignItems: "center", justifyContent: "center" }}>
+    ].map(([icon, title, sub]) => <View3 key={title} style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
+                <View3 style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primaryContainer, alignItems: "center", justifyContent: "center" }}>
                   <Icon name={icon} size={20} color={colors.onPrimaryContainer} />
-                </View2>
-                <View2 style={{ flex: 1 }}>
+                </View3>
+                <View3 style={{ flex: 1 }}>
                   <T v="title">{title}</T>
                   <T v="bodySm" c={colors.textSecondary}>{sub}</T>
-                </View2>
-              </View2>)}
-          </View2>
-          <View2 style={{ marginTop: "auto", gap: space.sm }}>
+                </View3>
+              </View3>)}
+          </View3>
+          <View3 style={{ marginTop: "auto", gap: space.sm }}>
             <Btn title="Get started" size="lg" iconRight="arrow-right" onPress={() => setStep(1)} />
             <Btn title="Skip and explore the demo" variant="ghost" onPress={() => finish(true)} />
-          </View2>
+          </View3>
         </ScrollView2>
-      </View2>;
+      </View3>;
   }
-  return <KeyboardAvoidingView2 behavior={Platform2.OS === "ios" ? "padding" : void 0} style={{ flex: 1, backgroundColor: colors.background }}>
-      <View2 style={[styles.rowBetween, { paddingTop: insets.top + space.md, paddingHorizontal: space.page, paddingBottom: space.md }]}>
+  return <KeyboardAvoidingView2 behavior={Platform3.OS === "ios" ? "padding" : void 0} style={{ flex: 1, backgroundColor: colors.background }}>
+      <View3 style={[styles.rowBetween, { paddingTop: insets.top + space.md, paddingHorizontal: space.page, paddingBottom: space.md }]}>
         <IconBtn icon="arrow-left" label="Back" onPress={() => setStep(step - 1)} />
         <Dots step={step} />
-        <View2 style={{ width: 36 }} />
-      </View2>
+        <View3 style={{ width: 36 }} />
+      </View3>
       <ScrollView2 keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, paddingBottom: insets.bottom + space.xl, gap: space.xl, flexGrow: 1 }}>
         {step === 1 ? <>
-            <View2 style={{ gap: space.sm }}>
+            <View3 style={{ gap: space.sm }}>
               <T v="h1">What's your number?</T>
               <T v="body" c={colors.textSecondary}>We'll send a 6-digit code. One account per number keeps leaderboards fair.</T>
-            </View2>
+            </View3>
             <Field label="Mobile number" prefix="+91" value={phone} onChangeText={(t2) => setPhone(t2.replace(/\D/g, "").slice(0, 10))} placeholder="98765 43210" keyboardType="number-pad" autoFocus error={phone.length === 10 && !phoneOk ? "Indian mobile numbers start with 6, 7, 8 or 9." : null} hint="Demo build: no SMS is sent." />
-            <View2 style={{ marginTop: "auto" }}><Btn title="Send code" size="lg" disabled={!phoneOk} onPress={() => setStep(2)} /></View2>
+            <View3 style={{ marginTop: "auto" }}><Btn title="Send code" size="lg" disabled={!phoneOk} onPress={() => setStep(2)} /></View3>
           </> : null}
 
         {step === 2 ? <>
-            <View2 style={{ gap: space.sm }}>
+            <View3 style={{ gap: space.sm }}>
               <T v="h1">Enter the code</T>
               <T v="body" c={colors.textSecondary}>Sent to +91 {phone.slice(0, 5)} {phone.slice(5)}. In this demo any 6 digits work.</T>
-            </View2>
+            </View3>
             <Pressable2 onPress={() => otpRef.current && otpRef.current.focus()} style={{ flexDirection: "row", gap: space.sm }}>
-              {[0, 1, 2, 3, 4, 5].map((i) => <View2 key={i} style={{ flex: 1, height: 56, borderRadius: radius.md, borderWidth: 1, borderColor: otp.length === i ? colors.primary : colors.border, backgroundColor: colors.surfaceCard, alignItems: "center", justifyContent: "center" }}>
+              {[0, 1, 2, 3, 4, 5].map((i) => <View3 key={i} style={{ flex: 1, height: 56, borderRadius: radius.md, borderWidth: 1, borderColor: otp.length === i ? colors.primary : colors.border, backgroundColor: colors.surfaceCard, alignItems: "center", justifyContent: "center" }}>
                   <T v="h2" style={{ fontFamily: fonts.mono }}>{otp[i] || ""}</T>
-                </View2>)}
+                </View3>)}
             </Pressable2>
             <TextInput2 ref={otpRef} value={otp} onChangeText={(t2) => setOtp(t2.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" autoFocus maxLength={6} textContentType="oneTimeCode" autoComplete="sms-otp" style={{ position: "absolute", opacity: 0, height: 1, width: 1 }} />
             <Pressable2 disabled={timer > 0} onPress={() => setTimer(30)}>
               <T v="label" c={timer > 0 ? colors.textSecondary : colors.onPrimaryContainer}>{timer > 0 ? `Resend code in 0:${String(timer).padStart(2, "0")}` : "Resend code"}</T>
             </Pressable2>
-            <View2 style={{ marginTop: "auto" }}><Btn title="Verify" size="lg" disabled={otp.length !== 6} onPress={() => setStep(3)} /></View2>
+            <View3 style={{ marginTop: "auto" }}><Btn title="Verify" size="lg" disabled={otp.length !== 6} onPress={() => setStep(3)} /></View3>
           </> : null}
 
         {step === 3 ? <>
-            <View2 style={{ gap: space.sm }}>
+            <View3 style={{ gap: space.sm }}>
               <T v="h1">Set up your profile</T>
               <T v="body" c={colors.textSecondary}>Your city puts you on a local leaderboard. Pick at least 2 interests for your daily deck.</T>
-            </View2>
+            </View3>
             <Field label="Your name" value={name} onChangeText={setName} placeholder="Aarav Sharma" autoCapitalize="words" />
             <Field label="CallIt handle" prefix="@" value={handle} onChangeText={(t2) => {
     setHandleEdited(true);
     setHandle(t2.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20));
   }} placeholder="aarav_blr" autoCapitalize="none" error={handle && !handleOk ? "3\u201320 characters: letters, numbers, underscore." : null} />
-            <View2 style={{ gap: 6 }}>
+            <View3 style={{ gap: 6 }}>
               <T v="label" c={colors.onSurfaceSecondary}>City</T>
-              <View2 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              <View3 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
                 {RANK_CITIES.map((c) => <Chip key={c} label={c} small selected={city === c} onPress={() => setCity(c)} />)}
-              </View2>
-            </View2>
-            <View2 style={{ gap: 6 }}>
+              </View3>
+            </View3>
+            <View3 style={{ gap: 6 }}>
               <T v="label" c={colors.onSurfaceSecondary}>Interests ({interests.length} picked)</T>
-              <View2 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              <View3 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
                 {CATEGORIES.map((c) => <Chip key={c} label={c} small icon={interests.includes(c) ? "check" : void 0} selected={interests.includes(c)} onPress={() => toggleInterest(c)} />)}
-              </View2>
-            </View2>
-            <View2 style={{ marginTop: "auto" }}><Btn title="Start calling" size="lg" iconRight="arrow-right" disabled={!profileOk} onPress={() => finish(false)} /></View2>
+              </View3>
+            </View3>
+            <View3 style={{ marginTop: "auto" }}><Btn title="Start calling" size="lg" iconRight="arrow-right" disabled={!profileOk} onPress={() => finish(false)} /></View3>
           </> : null}
       </ScrollView2>
     </KeyboardAvoidingView2>;
 }
 
 // src/screens/PulseHomeScreen.js
-import React5, { useMemo as useMemo2, useRef as useRef3, useState as useState3, useEffect as useEffect4 } from "react";
-import { View as View4, Animated as Animated2, PanResponder, Platform as Platform3, Pressable as Pressable4 } from "react-native";
+import React6, { useMemo as useMemo3, useRef as useRef4, useState as useState4, useEffect as useEffect5 } from "react";
+import { View as View5, Animated as Animated3, PanResponder, Platform as Platform4, Pressable as Pressable4 } from "react-native";
 import { useSafeAreaInsets as useSafeAreaInsets3 } from "react-native-safe-area-context";
 
 // src/components.js
-import React4, { useState as useState2 } from "react";
-import { View as View3, Pressable as Pressable3 } from "react-native";
+import React5, { useState as useState3 } from "react";
+import { View as View4, Pressable as Pressable3 } from "react-native";
 var CONVICTIONS = [
   { value: "hunch", label: "Hunch", icon: "lightbulb-outline" },
   { value: "sure", label: "100% Sure", icon: "lightning-bolt" }
@@ -1306,7 +1480,7 @@ function IqRuleNote({ conviction, opinion }) {
 function CallPanel({ q, compact, onCalled, showTakes = false, onOpen }) {
   const { state, dispatch } = useStore();
   const call = state.calls[q.id];
-  const [conviction, setConviction] = useState2("hunch");
+  const [conviction, setConviction] = useState3("hunch");
   const make = (choice) => {
     haptic("heavy");
     dispatch({ type: "CALL", qid: q.id, choice, conviction });
@@ -1316,23 +1490,23 @@ function CallPanel({ q, compact, onCalled, showTakes = false, onOpen }) {
     return <Badge tone="warning" icon="clock-outline" label="In review · goes live after moderation" />;
   }
   if (!call && q.status === "open") {
-    return <View3 style={{ gap: space.md }}>
-        {!q.opinion && !compact ? <View3 style={{ gap: 6 }}>
+    return <View4 style={{ gap: space.md }}>
+        {!q.opinion && !compact ? <View4 style={{ gap: 6 }}>
             <Segmented options={CONVICTIONS} value={conviction} onChange={setConviction} />
             <IqRuleNote conviction={conviction} />
-          </View3> : null}
-        <View3 style={{ flexDirection: "row", gap: space.md }}>
+          </View4> : null}
+        <View4 style={{ flexDirection: "row", gap: space.md }}>
           <Btn title="NO" icon="close" variant="no" full onPress={() => make("NO")} size={compact ? "sm" : "md"} haptics={false} />
           <Btn title="YES" icon="check" variant="yes" full onPress={() => make("YES")} size={compact ? "sm" : "md"} haptics={false} />
-        </View3>
+        </View4>
         <T v="labelSm" c={colors.textMuted}>Call first to see how {q.kind === "gang" ? "your gang" : "India"} split · {fmtNum(q.total)} calls{q.kind === "gang" ? "" : " (sample)"}</T>
-      </View3>;
+      </View4>;
   }
-  return <View3 style={{ gap: space.sm }}>
-      <View3 style={[styles.rowBetween, { flexWrap: "wrap" }]}>
+  return <View4 style={{ gap: space.sm }}>
+      <View4 style={[styles.rowBetween, { flexWrap: "wrap" }]}>
         {call ? <YourCallBadge call={call} opinion={q.opinion} /> : <Badge tone="neutral" label="Calls closed" icon="lock-outline" />}
         <T v="monoSm" c={colors.textSecondary}>{fmtNum(q.total)} calls (sample)</T>
-      </View3>
+      </View4>
       <SplitBar yes={q.yesPct} />
       {q.status === "resolved" ? <OutcomeLine q={q} call={call} /> : null}
       {showTakes && q.takes && q.takes[0] ? <TakeRow qid={q.id} take={q.takes[0]} /> : null}
@@ -1340,7 +1514,7 @@ function CallPanel({ q, compact, onCalled, showTakes = false, onOpen }) {
           <T v="label" c={colors.onPrimaryContainer}>See takes & city split</T>
           <Icon name="chevron-right" size={16} color={colors.onPrimaryContainer} />
         </Pressable3> : null}
-    </View3>;
+    </View4>;
 }
 function YourCallBadge({ call, opinion }) {
   const yes = call.choice === "YES";
@@ -1349,20 +1523,20 @@ function YourCallBadge({ call, opinion }) {
 function OutcomeLine({ q, call }) {
   if (q.status === "void") return <Badge tone="neutral" label="Voided · no IQ change" />;
   const right = call && call.choice === q.outcome;
-  return <View3 style={[styles.row, { flexWrap: "wrap" }]}>
+  return <View4 style={[styles.row, { flexWrap: "wrap" }]}>
       <Badge tone={q.outcome === "YES" ? "yes" : "no"} label={`Resolved ${q.outcome}`} icon="check-decagram" />
       {call ? <Badge tone={right ? "yes" : "no"} label={right ? "You called it" : "Missed"} /> : null}
       {q.evidence ? <T v="labelSm" c={colors.textSecondary}>Source: {q.evidence}</T> : null}
-    </View3>;
+    </View4>;
 }
 function TakeRow({ qid, take }) {
   const { state, dispatch } = useStore();
   const on = !!state.upvoted[`${qid}:${take.id}`];
-  return <View3 style={{ flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border }}>
-      <View3 style={{ flex: 1, gap: 2 }}>
+  return <View4 style={{ flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border }}>
+      <View4 style={{ flex: 1, gap: 2 }}>
         <T v="bodySm">"{take.text}"</T>
         <T v="labelSm" c={colors.textSecondary}>@{take.user}{take.mine || take.user === state.user.handle ? " \xB7 you" : ""}</T>
-      </View3>
+      </View4>
       <Pressable3
     onPress={() => {
       haptic("select");
@@ -1375,29 +1549,29 @@ function TakeRow({ qid, take }) {
         <Icon name="arrow-up" size={14} color={on ? colors.onPrimaryContainer : colors.textSecondary} />
         <T v="monoSm" c={on ? colors.onPrimaryContainer : colors.textSecondary}>{take.up}</T>
       </Pressable3>
-    </View3>;
+    </View4>;
 }
 function CitySplit({ cities }) {
   if (!cities || !cities.length) return null;
-  return <View3 style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, gap: space.sm }}>
+  return <View4 style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, gap: space.sm }}>
       <T v="label" c={colors.textSecondary}>City-wise split (sample)</T>
-      <View3 style={{ flexDirection: "row", gap: space.sm }}>
-        {cities.map(([city, pct]) => <View3 key={city} style={{ flex: 1, gap: 2 }}>
+      <View4 style={{ flexDirection: "row", gap: space.sm }}>
+        {cities.map(([city, pct]) => <View4 key={city} style={{ flex: 1, gap: 2 }}>
             <T v="labelSm" c={colors.textSecondary} numberOfLines={1}>{city}</T>
             <T v="mono" c={pct >= 50 ? colors.yes : colors.no}>{pct >= 50 ? `${pct}% YES` : `${100 - pct}% NO`}</T>
-          </View3>)}
-      </View3>
-    </View3>;
+          </View4>)}
+      </View4>
+    </View4>;
 }
 function StatTile({ label, value, sub, valueColor = colors.onSurface, subColor = colors.textSecondary, icon, iconColor }) {
-  return <View3 style={{ flex: 1, minWidth: 140, padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border, gap: 4 }}>
+  return <View4 style={{ flex: 1, minWidth: 140, padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border, gap: 4 }}>
       <T v="label" c={colors.textSecondary} numberOfLines={1}>{label}</T>
-      <View3 style={styles.row}>
+      <View4 style={styles.row}>
         <T v="display" c={valueColor}>{value}</T>
         {icon ? <Icon name={icon} size={22} color={iconColor || valueColor} /> : null}
-      </View3>
+      </View4>
       {sub ? <T v="labelSm" c={subColor}>{sub}</T> : null}
-    </View3>;
+    </View4>;
 }
 
 // src/screens/PulseHomeScreen.js
@@ -1412,47 +1586,47 @@ function HomeHeader({ navigation, done, target }) {
   const { state } = useStore();
   const insets = useSafeAreaInsets3();
   const unread = state.notifications.filter((n) => !n.read).length;
-  return <View4 style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.page, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-      <View4 style={[styles.row, { flexShrink: 1 }]}>
+  return <View5 style={{ paddingTop: insets.top + space.md, paddingHorizontal: space.page, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
+      <View5 style={[styles.row, { flexShrink: 1 }]}>
         <Logo />
-        <View4 style={{ flexShrink: 1 }}>
+        <View5 style={{ flexShrink: 1 }}>
           <T v="title" numberOfLines={1}>CallIt</T>
           <T v="bodySm" c={colors.textSecondary} numberOfLines={1}>{greeting()}</T>
-        </View4>
-      </View4>
-      <View4 style={styles.row}>
-        <View4 style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 6, paddingHorizontal: 8, borderRadius: radius.full, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border }} accessibilityLabel={`Daily calls ${done} of ${target}`}>
+        </View5>
+      </View5>
+      <View5 style={styles.row}>
+        <View5 style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 6, paddingHorizontal: 8, borderRadius: radius.full, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border }} accessibilityLabel={`Daily calls ${done} of ${target}`}>
           <Icon name="fire" size={14} color={colors.warning} />
           <T v="mono" style={{ fontSize: 12 }}>{pad2(done)}/{pad2(target)}</T>
-        </View4>
+        </View5>
         <IconBtn icon="plus" label="Ask the crowd" onPress={() => navigation.navigate("Ask")} />
         <IconBtn icon="bell-outline" label={`Notifications, ${unread} unread`} badge={unread || null} onPress={() => navigation.navigate("Notifications")} />
         <Pressable4 onPress={() => navigation.navigate("Profile")} accessibilityLabel="Your profile">
           <Avatar handle={state.user.handle} size={36} />
         </Pressable4>
-      </View4>
-    </View4>;
+      </View5>
+    </View5>;
 }
 function SwipeCard({ q, number, target, onDrag, onVote, called, onNext, onOpen }) {
-  const pan = useRef3(new Animated2.Value(0)).current;
-  const fade = useRef3(new Animated2.Value(1)).current;
-  const [conviction, setConviction] = useState3("hunch");
+  const pan = useRef4(new Animated3.Value(0)).current;
+  const fade = useRef4(new Animated3.Value(1)).current;
+  const [conviction, setConviction] = useState4("hunch");
   const call = called;
-  const native = Platform3.OS !== "web";
-  useEffect4(() => {
+  const native2 = Platform4.OS !== "web";
+  useEffect5(() => {
     setConviction("hunch");
     pan.setValue(0);
   }, [q.id, pan]);
   const commit = (choice) => {
     haptic("heavy");
-    Animated2.timing(pan, { toValue: choice === "YES" ? 480 : -480, duration: 180, useNativeDriver: native }).start(() => {
+    Animated3.timing(pan, { toValue: choice === "YES" ? 480 : -480, duration: 180, useNativeDriver: native2 }).start(() => {
       pan.setValue(0);
       fade.setValue(0);
       onVote(choice, conviction);
-      Animated2.timing(fade, { toValue: 1, duration: 240, useNativeDriver: native }).start();
+      Animated3.timing(fade, { toValue: 1, duration: 240, useNativeDriver: native2 }).start();
     });
   };
-  const responder = useMemo2(() => PanResponder.create({
+  const responder = useMemo3(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => !call && Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
     onPanResponderGrant: () => onDrag(true),
     onPanResponderMove: (_, g) => pan.setValue(g.dx),
@@ -1461,80 +1635,80 @@ function SwipeCard({ q, number, target, onDrag, onVote, called, onNext, onOpen }
       onDrag(false);
       if (g.dx > 90) commit("YES");
       else if (g.dx < -90) commit("NO");
-      else Animated2.spring(pan, { toValue: 0, useNativeDriver: native, friction: 6 }).start();
+      else Animated3.spring(pan, { toValue: 0, useNativeDriver: native2, friction: 6 }).start();
     },
     onPanResponderTerminate: () => {
       onDrag(false);
-      Animated2.spring(pan, { toValue: 0, useNativeDriver: native }).start();
+      Animated3.spring(pan, { toValue: 0, useNativeDriver: native2 }).start();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [call, conviction, q.id]);
   const rotate = pan.interpolate({ inputRange: [-240, 0, 240], outputRange: ["-7deg", "0deg", "7deg"] });
   const yesOpacity = pan.interpolate({ inputRange: [0, 90], outputRange: [0, 1], extrapolate: "clamp" });
   const noOpacity = pan.interpolate({ inputRange: [-90, 0], outputRange: [1, 0], extrapolate: "clamp" });
-  return <Animated2.View {...responder.panHandlers} style={{ opacity: fade, transform: [{ translateX: pan }, { rotate }] }}>
+  return <Animated3.View {...responder.panHandlers} style={{ opacity: fade, transform: [{ translateX: pan }, { rotate }] }}>
       <Card padded={false}>
         <Media category={q.category} height={150}>
-          <View4 style={{ position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", justifyContent: "space-between" }}>
+          <View5 style={{ position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", justifyContent: "space-between" }}>
             <Badge label={q.category} />
             <MonoPill label={`${pad2(number)}/${pad2(target)}`} />
-          </View4>
-          <Animated2.View pointerEvents="none" style={{ position: "absolute", top: 54, left: 18, opacity: yesOpacity, transform: [{ rotate: "-10deg" }], borderWidth: 2, borderColor: colors.yes, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 2 }}>
+          </View5>
+          <Animated3.View pointerEvents="none" style={{ position: "absolute", top: 54, left: 18, opacity: yesOpacity, transform: [{ rotate: "-10deg" }], borderWidth: 2, borderColor: colors.yes, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 2 }}>
             <T v="h2" c={colors.yes}>YES</T>
-          </Animated2.View>
-          <Animated2.View pointerEvents="none" style={{ position: "absolute", top: 54, right: 18, opacity: noOpacity, transform: [{ rotate: "10deg" }], borderWidth: 2, borderColor: colors.no, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 2 }}>
+          </Animated3.View>
+          <Animated3.View pointerEvents="none" style={{ position: "absolute", top: 54, right: 18, opacity: noOpacity, transform: [{ rotate: "10deg" }], borderWidth: 2, borderColor: colors.no, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 2 }}>
             <T v="h2" c={colors.no}>NO</T>
-          </Animated2.View>
+          </Animated3.View>
         </Media>
 
-        <View4 style={{ padding: space.lg, gap: space.md }}>
-          <View4 style={{ gap: 4 }}>
+        <View5 style={{ padding: space.lg, gap: space.md }}>
+          <View5 style={{ gap: 4 }}>
             <T v="h2">{q.headline}</T>
             <T v="body" c={colors.textSecondary}>{q.desc}</T>
-            <View4 style={[styles.row, { marginTop: 2 }]}>
+            <View5 style={[styles.row, { marginTop: 2 }]}>
               <Icon name="clock-outline" size={13} color={colors.textMuted} />
               <T v="labelSm" c={colors.textMuted}>Closes {q.closes}</T>
-            </View4>
-          </View4>
+            </View5>
+          </View5>
 
           {!call ? <>
-              {!q.opinion ? <View4 style={{ gap: 6 }}>
+              {!q.opinion ? <View5 style={{ gap: 6 }}>
                   <Segmented options={CONVICTIONS} value={conviction} onChange={setConviction} />
                   <IqRuleNote conviction={conviction} />
-                </View4> : <IqRuleNote opinion />}
-              <View4 style={{ flexDirection: "row", gap: space.md }}>
+                </View5> : <IqRuleNote opinion />}
+              <View5 style={{ flexDirection: "row", gap: space.md }}>
                 <Btn title="NO" icon="close" variant="no" full onPress={() => commit("NO")} haptics={false} />
                 <Btn title="YES" icon="check" variant="yes" full onPress={() => commit("YES")} haptics={false} />
-              </View4>
-              <View4 style={styles.rowBetween}>
-                <View4 style={styles.row}><Icon name="arrow-left" size={14} color={colors.no} /><T v="labelSm" c={colors.textSecondary}>Swipe left for NO</T></View4>
-                <View4 style={styles.row}><T v="labelSm" c={colors.textSecondary}>Swipe right for YES</T><Icon name="arrow-right" size={14} color={colors.yes} /></View4>
-              </View4>
-            </> : <View4 style={{ gap: space.md, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
-              <View4 style={[styles.rowBetween, { flexWrap: "wrap" }]}>
+              </View5>
+              <View5 style={styles.rowBetween}>
+                <View5 style={styles.row}><Icon name="arrow-left" size={14} color={colors.no} /><T v="labelSm" c={colors.textSecondary}>Swipe left for NO</T></View5>
+                <View5 style={styles.row}><T v="labelSm" c={colors.textSecondary}>Swipe right for YES</T><Icon name="arrow-right" size={14} color={colors.yes} /></View5>
+              </View5>
+            </> : <View5 style={{ gap: space.md, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
+              <View5 style={[styles.rowBetween, { flexWrap: "wrap" }]}>
                 <YourCallBadge call={call} opinion={q.opinion} />
                 <T v="monoSm" c={colors.textSecondary}>{fmtNum(q.total)} calls (sample)</T>
-              </View4>
+              </View5>
               <SplitBar yes={q.yesPct} big />
               <CitySplit cities={q.cities} />
-              {q.takes && q.takes.length ? <View4 style={{ gap: space.sm }}>
+              {q.takes && q.takes.length ? <View5 style={{ gap: space.sm }}>
                   <T v="label" c={colors.textSecondary}>Top one-line takes</T>
                   {q.takes.slice(0, 2).map((tk) => <TakeRow key={tk.id} qid={q.id} take={tk} />)}
-                </View4> : null}
-              <View4 style={{ flexDirection: "row", gap: space.md }}>
+                </View5> : null}
+              <View5 style={{ flexDirection: "row", gap: space.md }}>
                 <Btn title="Discuss" icon="comment-outline" variant="secondary" full onPress={onOpen} />
                 <Btn title="Next call" iconRight="arrow-right" variant="primary" full onPress={onNext} />
-              </View4>
-            </View4>}
-        </View4>
+              </View5>
+            </View5>}
+        </View5>
       </Card>
-    </Animated2.View>;
+    </Animated3.View>;
 }
 function PulseHomeScreen({ navigation }) {
   const { state, dispatch } = useStore();
-  const [filter, setFilter] = useState3("All");
-  const [revealId, setRevealId] = useState3(null);
-  const [scrollOn, setScrollOn] = useState3(true);
+  const [filter, setFilter] = useState4("All");
+  const [revealId, setRevealId] = useState4(null);
+  const [scrollOn, setScrollOn] = useState4(true);
   const allDaily = state.questions.filter((q) => q.kind === "daily");
   const target = DAILY_DONE_BEFORE + allDaily.length;
   const deck = allDaily.filter((q) => filter === "All" || q.category === filter);
@@ -1554,36 +1728,36 @@ function PulseHomeScreen({ navigation }) {
   }
       <Card padded={false} onPress={() => navigation.navigate("LivePulse")}>
         <Media category="Cricket" height={118}>
-          <View4 style={{ position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", justifyContent: "space-between" }}>
+          <View5 style={{ position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", justifyContent: "space-between" }}>
             <LiveBadge label="LIVE PULSE" />
             <MonoPill label={`${fmtK(live[0] ? live[0].viewers : 0)} calling`} />
-          </View4>
+          </View5>
         </Media>
-        <View4 style={{ padding: space.lg, paddingTop: 0, flexDirection: "row", alignItems: "center", gap: space.md }}>
-          <View4 style={{ flex: 1, gap: 2 }}>
+        <View5 style={{ padding: space.lg, paddingTop: 0, flexDirection: "row", alignItems: "center", gap: space.md }}>
+          <View5 style={{ flex: 1, gap: 2 }}>
             <T v="h3">IND vs AUS · Semi-final live</T>
             <T v="bodySm" c={colors.textSecondary}>{live.length} live calls open now · Tap to join</T>
-          </View4>
+          </View5>
           <Icon name="arrow-right" size={22} color={colors.textSecondary} />
-        </View4>
+        </View5>
       </Card>
 
       {
     /* Today's India Pulse */
   }
-      <View4 style={{ gap: space.md }}>
-        <View4 style={[styles.rowBetween, { alignItems: "flex-start" }]}>
-          <View4 style={{ flexShrink: 1 }}>
+      <View5 style={{ gap: space.md }}>
+        <View5 style={[styles.rowBetween, { alignItems: "flex-start" }]}>
+          <View5 style={{ flexShrink: 1 }}>
             <T v="h2">Today's India Pulse</T>
             <T v="bodySm" c={colors.textSecondary}>Swipe right YES · left NO · sample crowd data</T>
-          </View4>
+          </View5>
           <Btn title="Debates" size="sm" variant="secondary" onPress={() => navigation.navigate("Debates")} />
-        </View4>
+        </View5>
         <ChipRow items={["All", ...CATEGORIES]} value={filter} onChange={(v) => {
     setFilter(v);
     setRevealId(null);
   }} />
-      </View4>
+      </View5>
 
       {current ? <SwipeCard
     q={current}
@@ -1606,50 +1780,49 @@ function PulseHomeScreen({ navigation }) {
     /* Brand Pulse */
   }
       {brand && brandActive ? <Card tone="secondary" style={{ gap: space.md }}>
-          <View4 style={styles.rowBetween}>
+          <View5 style={styles.rowBetween}>
             <Badge tone="neutral" label="Brand Pulse · Sponsored" />
             <T v="labelSm" c={colors.textSecondary}>{brand.sponsor}</T>
-          </View4>
-          <View4 style={{ gap: 4 }}>
+          </View5>
+          <View5 style={{ gap: 4 }}>
             <T v="h3">{brand.headline}</T>
             <T v="bodySm" c={colors.textSecondary}>{brand.desc}</T>
-          </View4>
+          </View5>
           <CallPanel q={brand} compact />
         </Card> : null}
 
       {
     /* Trending */
   }
-      <View4 style={{ gap: space.md }}>
+      <View5 style={{ gap: space.md }}>
         <SectionTitle title="Trending across India" action="See all" onAction={() => navigation.navigate("Debates")} />
         {trending.map((q) => {
     const mine = state.calls[q.id];
     return <Card key={q.id} onPress={() => navigation.navigate("Question", { qid: q.id })} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-              <View4 style={{ flex: 1, gap: 6 }}>
-                <View4 style={styles.row}>
+              <View5 style={{ flex: 1, gap: 6 }}>
+                <View5 style={styles.row}>
                   <Badge label={q.category} />
                   <T v="monoSm" c={colors.textSecondary}>{fmtK(q.total)} calls</T>
-                </View4>
+                </View5>
                 <T v="title">{q.headline}</T>
-              </View4>
-              {mine ? <T v="mono" c={q.yesPct >= 50 ? colors.yes : colors.no}>{q.yesPct >= 50 ? `${q.yesPct}% YES` : `${100 - q.yesPct}% NO`}</T> : <View4 style={{ alignItems: "flex-end" }}>
+              </View5>
+              {mine ? <T v="mono" c={q.yesPct >= 50 ? colors.yes : colors.no}>{q.yesPct >= 50 ? `${q.yesPct}% YES` : `${100 - q.yesPct}% NO`}</T> : <View5 style={{ alignItems: "flex-end" }}>
                   <T v="labelSm" c={colors.onPrimaryContainer}>Call it</T>
                   <Icon name="chevron-right" size={18} color={colors.onPrimaryContainer} />
-                </View4>}
+                </View5>}
             </Card>;
   })}
-      </View4>
+      </View5>
     </Screen>;
 }
 
 // src/screens/LivePulseScreen.js
-import React6, { useCallback } from "react";
-import { View as View5 } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
+import React7, { useCallback as useCallback2 } from "react";
+import { View as View6 } from "react-native";
 function LivePulseScreen({ navigation }) {
   const { state, dispatch } = useStore();
   const live = state.questions.filter((q) => q.kind === "live");
-  useFocusEffect(useCallback(() => {
+  useFocusEffect(useCallback2(() => {
     const id = setInterval(() => dispatch({ type: "LIVE_TICK" }), 2500);
     return () => clearInterval(id);
   }, [dispatch]));
@@ -1658,10 +1831,10 @@ function LivePulseScreen({ navigation }) {
       onBack={() => navigation.goBack()}
       title="Live Pulse"
       subtitle="Real-time moments · sample crowd data"
-      right={<View5 style={[styles.row, { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999, backgroundColor: colors.primaryContainer, borderWidth: 1, borderColor: colors.primary }]}>
+      right={<View6 style={[styles.row, { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999, backgroundColor: colors.primaryContainer, borderWidth: 1, borderColor: colors.primary }]}>
               <PulseDot color={colors.onPrimaryContainer} />
               <T v="label" c={colors.onPrimaryContainer} numberOfLines={1}>{live.filter((q) => q.status === "open").length} live</T>
-            </View5>}
+            </View6>}
     />}
   >
       <T v="bodySm" c={colors.textSecondary}>One call per moment. Your call locks instantly and the live split unlocks for you.</T>
@@ -1669,25 +1842,25 @@ function LivePulseScreen({ navigation }) {
     const call = state.calls[q.id];
     return <Card key={q.id} padded={false}>
             <Media category={q.category} height={104}>
-              <View5 style={{ position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", justifyContent: "space-between" }}>
-                <View5 style={styles.row}>
+              <View6 style={{ position: "absolute", top: 12, left: 12, right: 12, flexDirection: "row", justifyContent: "space-between" }}>
+                <View6 style={styles.row}>
                   {q.status === "open" ? <LiveBadge /> : <Badge tone="neutral" label="ENDED" />}
                   <Badge label={q.category} tone="neutral" />
-                </View5>
+                </View6>
                 <MonoPill label={`${fmtK(q.viewers)} calling`} />
-              </View5>
+              </View6>
             </Media>
-            <View5 style={{ padding: space.lg, paddingTop: 0, gap: space.md }}>
-              <View5 style={{ gap: 2 }}>
+            <View6 style={{ padding: space.lg, paddingTop: 0, gap: space.md }}>
+              <View6 style={{ gap: 2 }}>
                 <T v="h3">{q.event}</T>
                 <T v="body" c={colors.textSecondary}>{q.headline}</T>
-              </View5>
-              {call ? <View5 style={{ gap: space.sm }}>
+              </View6>
+              {call ? <View6 style={{ gap: space.sm }}>
                   <YourCallBadge call={call} opinion={q.opinion} />
                   <SplitBar yes={q.yesPct} />
                   <T v="labelSm" c={colors.textMuted}>Live split updates every few seconds{q.opinion ? " \xB7 opinion call" : " \xB7 counts toward IQ when it resolves"}</T>
-                </View5> : <View5 style={{ gap: space.sm }}>
-                  <View5 style={{ flexDirection: "row", gap: space.md }}>
+                </View6> : <View6 style={{ gap: space.sm }}>
+                  <View6 style={{ flexDirection: "row", gap: space.md }}>
                     <Btn title="Call NO" variant="no" full haptics={false} onPress={() => {
       haptic("heavy");
       dispatch({ type: "CALL", qid: q.id, choice: "NO", conviction: "hunch" });
@@ -1696,18 +1869,18 @@ function LivePulseScreen({ navigation }) {
       haptic("heavy");
       dispatch({ type: "CALL", qid: q.id, choice: "YES", conviction: "hunch" });
     }} />
-                  </View5>
+                  </View6>
                   <T v="labelSm" c={colors.textMuted}>Live split is hidden until you call, so the crowd doesn't decide for you.</T>
-                </View5>}
-            </View5>
+                </View6>}
+            </View6>
           </Card>;
   })}
     </Screen>;
 }
 
 // src/screens/DebatesScreen.js
-import React7, { useState as useState4 } from "react";
-import { View as View6, Pressable as Pressable5, Share } from "react-native";
+import React8, { useState as useState5 } from "react";
+import { View as View7, Pressable as Pressable5, Share } from "react-native";
 function shareQuestion(q) {
   Share.share({ message: `Can you call it? "${q.headline}" \u2014 make your call on CallIt. Call it. Prove it.` }).catch(() => {
   });
@@ -1722,19 +1895,19 @@ function DebateCard({ q, navigation, onReport }) {
   const { state } = useStore();
   const reported = state.reported[q.id];
   return <Card style={{ gap: space.md }}>
-      <View6 style={styles.rowBetween}>
-        <View6 style={[styles.row, { flexShrink: 1 }]}>
+      <View7 style={styles.rowBetween}>
+        <View7 style={[styles.row, { flexShrink: 1 }]}>
           <Avatar handle={q.author} size={32} />
           <T v="label" numberOfLines={1} style={{ flexShrink: 1 }}>@{q.author}<T v="label" c={colors.textSecondary}> · {q.category} · {q.age}</T></T>
-        </View6>
+        </View7>
         <FollowBtn handle={q.author} />
-      </View6>
+      </View7>
       <Pressable5 onPress={() => navigation.navigate("Question", { qid: q.id })}>
         <T v="h3">{q.headline}</T>
       </Pressable5>
       <CallPanel q={q} compact showTakes onOpen={() => navigation.navigate("Question", { qid: q.id })} />
-      <View6 style={[styles.rowBetween, { paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }]}>
-        <View6 style={[styles.row, { gap: space.lg }]}>
+      <View7 style={[styles.rowBetween, { paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }]}>
+        <View7 style={[styles.row, { gap: space.lg }]}>
           <Pressable5 style={styles.row} onPress={() => navigation.navigate("Question", { qid: q.id })} accessibilityLabel="Open takes">
             <Icon name="comment-outline" size={17} color={colors.textSecondary} />
             <T v="monoSm" c={colors.textSecondary}>{q.comments || 0}</T>
@@ -1743,24 +1916,24 @@ function DebateCard({ q, navigation, onReport }) {
             <Icon name="share-variant-outline" size={17} color={colors.textSecondary} />
             <T v="label" c={colors.textSecondary}>Share</T>
           </Pressable5>
-        </View6>
+        </View7>
         <Pressable5 disabled={reported || q.author === state.user.handle} onPress={() => onReport(q)} hitSlop={6}>
           <T v="label" c={colors.textSecondary}>{reported ? "Reported" : q.author === state.user.handle ? "Your question" : "Report"}</T>
         </Pressable5>
-      </View6>
+      </View7>
     </Card>;
 }
 var REASONS = ["Not a YES/NO question", "Hate or harassment", "About a private person", "Spam or promotion", "Misleading"];
 function ReportSheet({ q, onClose }) {
   const { dispatch } = useStore();
-  const [reason, setReason] = useState4(null);
+  const [reason, setReason] = useState5(null);
   return <Sheet visible={!!q} onClose={onClose} title="Report this call" subtitle={q ? `"${q.headline}"` : ""}>
-      <View6 style={{ gap: space.sm }}>
+      <View7 style={{ gap: space.sm }}>
         {REASONS.map((r) => <Pressable5 key={r} onPress={() => setReason(r)} style={[styles.rowBetween, { padding: space.md, borderRadius: 12, borderWidth: 1, borderColor: reason === r ? colors.primary : colors.border, backgroundColor: colors.surfaceCard }]}>
             <T v="body">{r}</T>
             <Icon name={reason === r ? "radiobox-marked" : "radiobox-blank"} size={20} color={reason === r ? colors.primary : colors.textMuted} />
           </Pressable5>)}
-      </View6>
+      </View7>
       <Btn title="Send report" disabled={!reason} onPress={() => {
     dispatch({ type: "REPORT", qid: q.id });
     dispatch({ type: "TOAST", msg: "Thanks. Moderators review reports within 24h." });
@@ -1770,8 +1943,8 @@ function ReportSheet({ q, onClose }) {
 }
 function DebatesScreen({ navigation }) {
   const { state } = useStore();
-  const [tab2, setTab] = useState4("Trending");
-  const [reporting, setReporting] = useState4(null);
+  const [tab2, setTab] = useState5("Trending");
+  const [reporting, setReporting] = useState5(null);
   let list = state.questions.filter((q) => q.kind === "debate" && (q.status === "open" || q.status === "review" && q.author === state.user.handle));
   if (tab2 === "Popular") list = [...list].sort((a, b) => b.total - a.total);
   if (tab2 === "Latest") list = [...list.filter((q) => q.age === "now"), ...list.filter((q) => q.age !== "now")];
@@ -1784,13 +1957,13 @@ function DebatesScreen({ navigation }) {
 }
 
 // src/screens/QuestionDetailScreen.js
-import React8, { useState as useState5 } from "react";
-import { View as View7 } from "react-native";
+import React9, { useState as useState6 } from "react";
+import { View as View8 } from "react-native";
 function QuestionDetailScreen({ navigation, route }) {
   const q = useQuestion(route.params?.qid);
   const { state, dispatch } = useStore();
-  const [take, setTake] = useState5("");
-  const [reporting, setReporting] = useState5(null);
+  const [take, setTake] = useState6("");
+  const [reporting, setReporting] = useState6(null);
   if (!q) {
     return <Screen header={<Header onBack={() => navigation.goBack()} title="Call" />}>
         <EmptyState icon="help-circle-outline" title="This call isn't available" body="It may have been removed by moderators." />
@@ -1807,40 +1980,40 @@ function QuestionDetailScreen({ navigation, route }) {
   return <Screen header={<Header onBack={() => navigation.goBack()} title={q.kind === "debate" ? "Debate" : "Call"} subtitle={`${q.category}${q.author ? ` \xB7 by @${q.author}` : ""}`} right={<IconBtn icon="share-variant-outline" label="Share" onPress={() => shareQuestion(q)} />} />}>
       <Card padded={false}>
         <Media category={q.category} height={110}>
-          <View7 style={{ position: "absolute", top: 12, left: 12, flexDirection: "row", gap: 6 }}>
+          <View8 style={{ position: "absolute", top: 12, left: 12, flexDirection: "row", gap: 6 }}>
             <Badge label={q.category} />
             {q.opinion ? <Badge tone="neutral" label="Opinion" /> : <Badge tone="neutral" label="Prediction" icon="target" />}
-          </View7>
+          </View8>
         </Media>
-        <View7 style={{ padding: space.lg, paddingTop: 0, gap: space.md }}>
+        <View8 style={{ padding: space.lg, paddingTop: 0, gap: space.md }}>
           <T v="h2">{q.headline}</T>
           {q.desc ? <T v="body" c={colors.textSecondary}>{q.desc}</T> : null}
-          {q.author ? <View7 style={styles.rowBetween}>
+          {q.author ? <View8 style={styles.rowBetween}>
               <T v="label" c={colors.textSecondary}>Asked by @{q.author}</T>
               <FollowBtn handle={q.author} />
-            </View7> : null}
-          {q.resolution && !q.opinion ? <View7 style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, gap: 4 }}>
-              <View7 style={styles.row}><Icon name="scale-balance" size={15} color={colors.onPrimaryContainer} /><T v="label" c={colors.onPrimaryContainer}>How this resolves</T></View7>
+            </View8> : null}
+          {q.resolution && !q.opinion ? <View8 style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, gap: 4 }}>
+              <View8 style={styles.row}><Icon name="scale-balance" size={15} color={colors.onPrimaryContainer} /><T v="label" c={colors.onPrimaryContainer}>How this resolves</T></View8>
               <T v="bodySm">{q.resolution.rule}</T>
               <T v="labelSm" c={colors.textSecondary}>Source: {q.resolution.source}{q.closes ? ` \xB7 Closes ${q.closes}` : ""}</T>
-            </View7> : null}
+            </View8> : null}
           <CallPanel q={q} />
-        </View7>
+        </View8>
       </Card>
 
       {call ? <CitySplit cities={q.cities} /> : null}
 
-      <View7 style={{ gap: space.md }}>
-        <View7 style={styles.rowBetween}>
+      <View8 style={{ gap: space.md }}>
+        <View8 style={styles.rowBetween}>
           <T v="h3">One-line takes</T>
           <T v="monoSm" c={colors.textSecondary}>{takes.length} takes</T>
-        </View7>
+        </View8>
         {call ? <Card tone="secondary" style={{ gap: space.sm }}>
             <Field label="Your take" value={take} onChangeText={setTake} placeholder="Say it in one line…" max={80} error={tooLong ? "Keep it to one line (80 characters)." : null} />
             <Btn title="Post take" size="sm" disabled={take.trim().length < 4 || tooLong} onPress={post} style={{ alignSelf: "flex-end" }} />
           </Card> : <T v="bodySm" c={colors.textSecondary}>Make your call to post a take. Takes come from people who called.</T>}
         {takes.length ? takes.map((tk) => <TakeRow key={tk.id} qid={q.id} take={tk} />) : <EmptyState icon="comment-outline" title="No takes yet" body="Be the first to say why." />}
-      </View7>
+      </View8>
 
       {q.author && q.author !== state.user.handle && !state.reported[q.id] ? <Btn title="Report this call" variant="ghost" size="sm" icon="flag-outline" onPress={() => setReporting(q)} /> : null}
       <ReportSheet q={reporting} onClose={() => setReporting(null)} />
@@ -1848,25 +2021,25 @@ function QuestionDetailScreen({ navigation, route }) {
 }
 
 // src/screens/AskCrowdScreen.js
-import React9, { useState as useState6 } from "react";
-import { View as View8 } from "react-native";
+import React10, { useState as useState7 } from "react";
+import { View as View9 } from "react-native";
 var CLOSES = ["6 hours", "24 hours", "3 days", "1 week"];
 var RESOLVES = ["Same day", "1 week after", "1 month after"];
 var BANNED = ["bet", "wager", "odds", "stake", "payout", "coins", "satta"];
 function AskCrowdScreen({ navigation }) {
   const { state, dispatch } = useStore();
-  const [kind, setKind] = useState6("prediction");
-  const [headline, setHeadline] = useState6("");
-  const [desc, setDesc] = useState6("");
-  const [category, setCategory] = useState6("Cricket");
-  const [audience, setAudience] = useState6("public");
-  const [closes, setCloses] = useState6("24 hours");
-  const [resolves, setResolves] = useState6("Same day");
-  const [rule, setRule] = useState6("");
-  const [source, setSource] = useState6("");
-  const [preview, setPreview] = useState6(false);
-  const [tried, setTried] = useState6(false);
-  const [done, setDone] = useState6(null);
+  const [kind, setKind] = useState7("prediction");
+  const [headline, setHeadline] = useState7("");
+  const [desc, setDesc] = useState7("");
+  const [category, setCategory] = useState7("Cricket");
+  const [audience, setAudience] = useState7("public");
+  const [closes, setCloses] = useState7("24 hours");
+  const [resolves, setResolves] = useState7("Same day");
+  const [rule, setRule] = useState7("");
+  const [source, setSource] = useState7("");
+  const [preview, setPreview] = useState7(false);
+  const [tried, setTried] = useState7(false);
+  const [done, setDone] = useState7(null);
   const h = headline.trim();
   const errors = {};
   if (h.length < 10) errors.headline = "Write at least 10 characters.";
@@ -1925,89 +2098,91 @@ function AskCrowdScreen({ navigation }) {
   >
       {preview ? <Card padded={false}>
           <Media category={category} height={110}>
-            <View8 style={{ position: "absolute", top: 12, left: 12, flexDirection: "row", gap: 6 }}>
+            <View9 style={{ position: "absolute", top: 12, left: 12, flexDirection: "row", gap: 6 }}>
               <Badge label={category} />
               <Badge tone="neutral" label={audiences.find((a) => a.value === audience)?.label} />
-            </View8>
+            </View9>
           </Media>
-          <View8 style={{ padding: space.lg, paddingTop: 0, gap: space.sm }}>
+          <View9 style={{ padding: space.lg, paddingTop: 0, gap: space.sm }}>
             <T v="h2">{h || "Will RCB win their home opener?"}</T>
             <T v="body" c={colors.textSecondary}>{desc.trim() || "Add context so people can make a sharp call."}</T>
             {kind === "prediction" ? <T v="labelSm" c={colors.textSecondary}>Resolves: {rule.trim() || "\u2014"} · Source: {source.trim() || "\u2014"}</T> : <Badge tone="neutral" label="Opinion · no IQ effect" />}
-            <View8 style={{ flexDirection: "row", gap: space.md, marginTop: space.sm }}>
+            <View9 style={{ flexDirection: "row", gap: space.md, marginTop: space.sm }}>
               <Btn title="NO" icon="close" variant="no" full disabled />
               <Btn title="YES" icon="check" variant="yes" full disabled />
-            </View8>
-          </View8>
+            </View9>
+          </View9>
         </Card> : null}
 
-      <View8 style={{ gap: space.lg }}>
-        <View8 style={{ gap: 6 }}>
+      <View9 style={{ gap: space.lg }}>
+        <View9 style={{ gap: 6 }}>
           <T v="label" c={colors.onSurfaceSecondary}>Type of call</T>
           <Segmented options={[{ value: "prediction", label: "Prediction", icon: "target" }, { value: "opinion", label: "Opinion", icon: "forum-outline" }]} value={kind} onChange={setKind} />
           <T v="bodySm" c={colors.textSecondary}>{kind === "prediction" ? "Has a real-world answer. Resolves and counts toward Prediction IQ." : "A matter of taste. Shows the crowd split, never resolves."}</T>
-        </View8>
+        </View9>
         <Field label="Question (YES/NO)" value={headline} onChangeText={setHeadline} placeholder="e.g. Will RCB win their home opener?" max={120} error={show("headline")} />
         <Field label="Context (optional)" value={desc} onChangeText={setDesc} placeholder="Add a line of context" multiline />
-        <View8 style={{ gap: 6 }}>
+        <View9 style={{ gap: 6 }}>
           <T v="label" c={colors.onSurfaceSecondary}>Category</T>
           <ChipRow items={CATEGORIES} value={category} onChange={setCategory} small />
-        </View8>
-        <View8 style={{ gap: 6 }}>
+        </View9>
+        <View9 style={{ gap: 6 }}>
           <T v="label" c={colors.onSurfaceSecondary}>Audience</T>
           <ChipRow items={audiences} value={audience} onChange={setAudience} small />
-        </View8>
-        <View8 style={{ gap: 6 }}>
+        </View9>
+        <View9 style={{ gap: 6 }}>
           <T v="label" c={colors.onSurfaceSecondary}>Calls close in</T>
           <ChipRow items={CLOSES} value={closes} onChange={setCloses} small />
-        </View8>
+        </View9>
         {kind === "prediction" ? <>
             <Field label="Resolves YES if…" value={rule} onChangeText={setRule} placeholder="YES if RCB win the match at Chinnaswamy" error={show("rule")} />
             <Field label="Resolution source" value={source} onChangeText={setSource} placeholder="e.g. iplt20.com or @official handle" autoCapitalize="none" error={show("source")} hint="Admins check this source before resolving." />
-            <View8 style={{ gap: 6 }}>
+            <View9 style={{ gap: 6 }}>
               <T v="label" c={colors.onSurfaceSecondary}>Result expected</T>
               <ChipRow items={RESOLVES} value={resolves} onChange={setResolves} small />
               <T v="bodySm" c={colors.textSecondary}>Always after calls close, so nobody calls with the answer known.</T>
-            </View8>
+            </View9>
           </> : null}
-        <View8 style={{ flexDirection: "row", gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary }}>
+        <View9 style={{ flexDirection: "row", gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary }}>
           <Icon name="shield-check-outline" size={18} color={colors.textSecondary} style={{ flexShrink: 0, marginTop: 1 }} />
           <T v="bodySm" c={colors.textSecondary} style={{ flex: 1 }}>Community guidelines: questions must be objective, money-free and respectful. No hate speech, no private individuals, no betting language.</T>
-        </View8>
+        </View9>
         {tried && !valid ? <T v="bodySm" c={colors.onNoContainer}>Fix the highlighted fields to continue.</T> : null}
-      </View8>
+      </View9>
     </Screen>;
 }
 
 // src/screens/CallsScreen.js
-import React10, { useEffect as useEffect5, useState as useState7 } from "react";
-import { View as View9 } from "react-native";
-import Svg, { Path, Circle, Line, Defs, LinearGradient as SvgGrad, Stop } from "react-native-svg";
+import React11, { useEffect as useEffect6, useState as useState8 } from "react";
+import { View as View10 } from "react-native";
 function TrendChart({ points }) {
-  const [w, setW] = useState7(0);
+  const [w, setW] = useState8(0);
   const h = 120;
   const min = Math.min(...points.map((p) => p.value)) - 2;
   const max = Math.max(...points.map((p) => p.value)) + 2;
   const xy = points.map((p, i) => [i / (points.length - 1) * (w - 16) + 8, h - (p.value - min) / (max - min) * (h - 16) - 8]);
-  const line = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-  const area = `${line} L${xy[xy.length - 1]?.[0] || 0},${h} L${xy[0]?.[0] || 0},${h} Z`;
-  return <View9 onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: space.sm }}>
-      {w > 0 ? <Svg width={w} height={h}>
-          <Defs>
-            <SvgGrad id="fill" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={colors.primary} stopOpacity="0.28" />
-              <Stop offset="1" stopColor={colors.primary} stopOpacity="0" />
-            </SvgGrad>
-          </Defs>
-          {[0.33, 0.66].map((f) => <Line key={f} x1="0" x2={w} y1={h * f} y2={h * f} stroke={colors.border} strokeDasharray="4 6" />)}
-          <Path d={area} fill="url(#fill)" />
-          <Path d={line} stroke={colors.primary} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="round" />
-          {xy.map(([x, y], i) => <Circle key={i} cx={x} cy={y} r={i === xy.length - 1 ? 5.5 : 3.5} fill={i === xy.length - 1 ? colors.yes : colors.primary} stroke={colors.surfaceCard} strokeWidth={2} />)}
-        </Svg> : <View9 style={{ height: h }} />}
-      <View9 style={styles.rowBetween}>
+  return <View10 onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: space.sm }}>
+      <View10 style={{ height: h }}>
+        {w > 0 ? <>
+            {[0.33, 0.66].map((f) => <View10 key={f} style={{ position: "absolute", left: 0, right: 0, top: h * f, borderTopWidth: 1, borderColor: colors.border, borderStyle: "dashed" }} />)}
+            {xy.map(([x, y], i) => <View10 key={`bar${i}`} style={{ position: "absolute", left: x - 7, width: 14, top: y, bottom: 0, borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: "rgba(124,92,255,0.12)" }} />)}
+            {xy.slice(1).map(([x2, y2], i) => {
+    const [x1, y1] = xy[i];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const angle = Math.atan2(y2 - y1, x2 - x1);
+    return <View10 key={`seg${i}`} style={{ position: "absolute", left: (x1 + x2) / 2 - len / 2, top: (y1 + y2) / 2 - 1.25, width: len, height: 2.5, borderRadius: 2, backgroundColor: colors.primary, transform: [{ rotate: `${angle}rad` }] }} />;
+  })}
+            {xy.map(([x, y], i) => {
+    const last = i === xy.length - 1;
+    const r = last ? 6 : 4.5;
+    return <View10 key={`dot${i}`} style={{ position: "absolute", left: x - r, top: y - r, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: last ? colors.yes : colors.primary, borderWidth: 2, borderColor: colors.surfaceCard }} />;
+  })}
+          </> : null}
+      </View10>
+      <View10 style={styles.rowBetween}>
         {points.map((p, i) => <T key={p.label} v="monoSm" c={i === points.length - 1 ? colors.yes : colors.textSecondary} style={{ fontFamily: fonts.mono }}>{p.label}</T>)}
-      </View9>
-    </View9>;
+      </View10>
+    </View10>;
 }
 var TABS = [
   { value: "resolved", label: "Resolved" },
@@ -2018,9 +2193,9 @@ var TABS = [
 function CallsScreen({ navigation, route }) {
   const { state } = useStore();
   const st = getStats(state);
-  const [tab2, setTab] = useState7("resolved");
-  const [cat, setCat] = useState7("All");
-  useEffect5(() => {
+  const [tab2, setTab] = useState8("resolved");
+  const [cat, setCat] = useState8("All");
+  useEffect6(() => {
     if (route.params?.tab) setTab(route.params.tab);
   }, [route.params?.tab]);
   const trend = [...accuracyTrend.slice(0, -1), { label: "Now", value: +st.accuracy.toFixed(1) }];
@@ -2039,42 +2214,42 @@ function CallsScreen({ navigation, route }) {
     tabBar
     header={<Header left={<Logo />} title="Prediction IQ" subtitle={`Accuracy \xB7 n = ${st.resolved} resolved calls`} right={<Btn title="Share card" icon="creation" size="sm" variant="tonal" onPress={() => navigation.navigate("ShareCard", { qid: bestShareable?.q.id })} />} />}
   >
-      <View9 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
+      <View10 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
         <StatTile label="Prediction IQ" value={fmtNum(st.iq)} sub={`${st.iqThisWeek >= 0 ? "+" : ""}${st.iqThisWeek} this week`} subColor={st.iqThisWeek >= 0 ? colors.yes : colors.no} />
         <StatTile label={`Accuracy (n=${st.resolved})`} value={`${st.accuracy.toFixed(1)}%`} valueColor={colors.yes} sub={`${st.correct} correct \xB7 ${st.missed} missed`} />
         <StatTile label="Resolved calls" value={st.resolved} sub={`${st.open} open, awaiting result`} />
         <StatTile label="Daily streak" value={`${st.streak}d`} valueColor={colors.warning} icon="fire" sub={`${st.freezes} streak freezes`} />
-      </View9>
+      </View10>
 
       <Card style={{ gap: space.md }}>
-        <View9 style={[styles.rowBetween, { alignItems: "flex-start" }]}>
-          <View9 style={{ flexShrink: 1 }}>
+        <View10 style={[styles.rowBetween, { alignItems: "flex-start" }]}>
+          <View10 style={{ flexShrink: 1 }}>
             <T v="h3">Accuracy trend</T>
             <T v="bodySm" c={colors.textSecondary}>Last 6 weeks · objectively resolved calls only</T>
-          </View9>
+          </View10>
           <T v="mono" c={delta >= 0 ? colors.yes : colors.no}>{delta >= 0 ? "+" : ""}{delta}%</T>
-        </View9>
+        </View10>
         <TrendChart points={trend} />
       </Card>
 
-      <View9 style={{ gap: space.md }}>
+      <View10 style={{ gap: space.md }}>
         <T v="h3">Category mastery</T>
-        <View9 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
+        <View10 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
           {mastery.map((m) => {
     const pct = Math.round(m.correct / m.total * 100);
     return <Card key={m.cat} style={{ flexBasis: "47%", flexGrow: 1, gap: space.sm }}>
-                <View9 style={[styles.rowBetween, { alignItems: "flex-start" }]}>
+                <View10 style={[styles.rowBetween, { alignItems: "flex-start" }]}>
                   <T v="title" style={{ flexShrink: 1 }}>{m.title}</T>
                   <T v="mono" c={colors.onPrimaryContainer}>{pct}%</T>
-                </View9>
+                </View10>
                 <ProgressBar value={pct} />
                 <T v="labelSm" c={colors.textSecondary}>{m.correct}/{m.total} resolved</T>
               </Card>;
   })}
-        </View9>
-      </View9>
+        </View10>
+      </View10>
 
-      <View9 style={{ gap: space.md }}>
+      <View10 style={{ gap: space.md }}>
         <T v="h3">Your calls</T>
         <ChipRow items={TABS} value={tab2} onChange={setTab} small />
         <ChipRow items={["All", ...CATEGORIES]} value={cat} onChange={setCat} small />
@@ -2082,28 +2257,28 @@ function CallsScreen({ navigation, route }) {
     const right = q.status === "resolved" && call.choice === q.outcome;
     const agreed = call.choice === "YES" ? q.yesPct : 100 - q.yesPct;
     return <Card key={q.id} onPress={() => navigation.navigate("Question", { qid: q.id })} style={{ gap: space.sm }}>
-              <View9 style={styles.rowBetween}>
+              <View10 style={styles.rowBetween}>
                 <T v="labelSm" c={colors.textSecondary}>{q.category} · {q.date || "Today"}</T>
                 {q.status === "open" ? <Badge label="Open" /> : q.status === "void" ? <Badge tone="neutral" label="Voided" /> : <Badge tone={right ? "yes" : "no"} label={right ? "Correct" : "Missed"} />}
-              </View9>
+              </View10>
               <T v="title">{q.headline}</T>
-              <View9 style={[styles.rowBetween, { paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border, flexWrap: "wrap" }]}>
-                <View9 style={[styles.row, { gap: space.md, flexWrap: "wrap", flexShrink: 1 }]}>
+              <View10 style={[styles.rowBetween, { paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border, flexWrap: "wrap" }]}>
+                <View10 style={[styles.row, { gap: space.md, flexWrap: "wrap", flexShrink: 1 }]}>
                   <T v="labelSm">You: <T v="labelSm" c={call.choice === "YES" ? colors.yes : colors.no}>{call.choice}</T> · {convictionLabel(call.conviction)}</T>
                   <T v="labelSm" c={colors.textSecondary}>{q.status === "open" ? "Result pending" : q.status === "void" ? "No IQ change" : `Result: ${q.outcome}`}</T>
                   <T v="labelSm" c={colors.textSecondary}>{agreed}% agreed</T>
-                </View9>
+                </View10>
                 {right ? <Btn title="I called it" icon="share-variant" size="sm" onPress={() => navigation.navigate("ShareCard", { qid: q.id })} /> : null}
-              </View9>
+              </View10>
             </Card>;
   }) : <EmptyState icon="timer-sand" title={tab2 === "open" ? "No open calls" : "Nothing here yet"} body={tab2 === "open" ? "Make calls on the Pulse tab. They show here until they resolve." : "Try another filter."} action={tab2 === "open" ? "Go to Pulse" : null} onAction={() => navigation.navigate("Pulse")} />}
-      </View9>
+      </View10>
     </Screen>;
 }
 
 // src/screens/ShareCardScreen.js
-import React11, { useRef as useRef4, useState as useState8 } from "react";
-import { View as View10, Share as Share2, Linking, Platform as Platform4 } from "react-native";
+import React12, { useRef as useRef5, useState as useState9 } from "react";
+import { View as View11, Share as Share2, Linking, Platform as Platform5 } from "react-native";
 import { LinearGradient as LinearGradient3 } from "expo-linear-gradient";
 import { captureRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
@@ -2123,8 +2298,8 @@ function bgFor(tpl, category) {
 function ShareCardScreen({ navigation, route }) {
   const { state, dispatch } = useStore();
   const st = getStats(state);
-  const [tpl, setTpl] = useState8("minimal");
-  const cardRef = useRef4(null);
+  const [tpl, setTpl] = useState9("minimal");
+  const cardRef = useRef5(null);
   const fallback = Object.entries(state.calls).map(([id, c]) => ({ q: state.questions.find((x) => x.id === id), c })).find(({ q: q2, c }) => q2 && q2.status === "resolved" && q2.outcome === c.choice);
   const q = state.questions.find((x) => x.id === route.params?.qid) || fallback?.q;
   const call = q ? state.calls[q.id] : null;
@@ -2145,7 +2320,7 @@ function ShareCardScreen({ navigation, route }) {
         await Share2.share({ message: caption });
       }
     } catch (e) {
-      dispatch({ type: "TOAST", msg: Platform4.OS === "web" ? "Image sharing works in the Expo Go app" : "Couldn\u2019t create the image. Try again." });
+      dispatch({ type: "TOAST", msg: Platform5.OS === "web" ? "Image sharing works in the Expo Go app" : "Couldn\u2019t create the image. Try again." });
     }
   };
   const whatsapp = async () => {
@@ -2162,71 +2337,71 @@ function ShareCardScreen({ navigation, route }) {
     dispatch({ type: "TOAST", msg: "Caption copied" });
   };
   return <Screen header={<Header onBack={() => navigation.goBack()} title="I Called It" subtitle="9:16 story card" right={<Badge tone="yes" icon="check-decagram" label="Verified result" />} />}>
-      <View10 style={{ alignItems: "center" }}>
-        <View10 ref={cardRef} collapsable={false} style={{ width: 300, aspectRatio: 9 / 16, borderRadius: radius.xxl, overflow: "hidden", borderWidth: 1, borderColor: tpl === "minimal" ? colors.border : colors.primary }}>
+      <View11 style={{ alignItems: "center" }}>
+        <View11 ref={cardRef} collapsable={false} style={{ width: 300, aspectRatio: 9 / 16, borderRadius: radius.xxl, overflow: "hidden", borderWidth: 1, borderColor: tpl === "minimal" ? colors.border : colors.primary }}>
           <LinearGradient3 colors={bgFor(tpl, q.category)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, padding: space.xl, justifyContent: "space-between" }}>
-            <View10 style={styles.rowBetween}>
-              <View10 style={styles.row}><Logo size={28} /><T v="title">CallIt</T></View10>
+            <View11 style={styles.rowBetween}>
+              <View11 style={styles.row}><Logo size={28} /><T v="title">CallIt</T></View11>
               <Badge label={q.category} />
-            </View10>
-            <View10 style={{ gap: space.md }}>
-              <View10 style={styles.row}>
+            </View11>
+            <View11 style={{ gap: space.md }}>
+              <View11 style={styles.row}>
                 <Icon name="check-decagram" size={18} color={colors.yes} />
                 <T v="mono" c={colors.yes} style={{ letterSpacing: 1.5 }}>I CALLED IT!</T>
-              </View10>
+              </View11>
               <T v="h2" style={{ fontSize: 24, lineHeight: 30 }}>{q.headline}</T>
-              <View10 style={{ flexDirection: "row", gap: space.sm }}>
-                <View10 style={cardBox}>
+              <View11 style={{ flexDirection: "row", gap: space.sm }}>
+                <View11 style={cardBox}>
                   <T v="labelSm" c={colors.textSecondary}>My call</T>
                   <T v="h3" c={call.choice === "YES" ? colors.yes : colors.no}>{call.choice}</T>
                   <T v="labelSm" c={colors.textSecondary}>{convictionLabel(call.conviction)}</T>
-                </View10>
-                <View10 style={cardBox}>
+                </View11>
+                <View11 style={cardBox}>
                   <T v="labelSm" c={colors.textSecondary}>Final result</T>
                   <T v="h3">{q.outcome}{q.finalNote ? ` (${q.finalNote})` : ""}</T>
                   <T v="labelSm" c={colors.textSecondary}>Source verified</T>
-                </View10>
-              </View10>
-              <View10 style={[cardBoxBase, { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }]}>
-                <View10 style={{ flexShrink: 1 }}>
+                </View11>
+              </View11>
+              <View11 style={[cardBoxBase, { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }]}>
+                <View11 style={{ flexShrink: 1 }}>
                   <T v="labelSm" c={colors.textSecondary}>Crowd who got it right</T>
                   <T v="mono">{crowdRight}% of {fmtK(q.total)} (sample)</T>
-                </View10>
-                <View10 style={{ alignItems: "flex-end" }}>
+                </View11>
+                <View11 style={{ alignItems: "flex-end" }}>
                   <T v="labelSm" c={colors.textSecondary}>My IQ</T>
                   <T v="mono" c={colors.onPrimaryContainer}>{st.iq}</T>
-                </View10>
-              </View10>
-            </View10>
-            <View10 style={[styles.rowBetween, { paddingTop: space.md, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.12)" }]}>
+                </View11>
+              </View11>
+            </View11>
+            <View11 style={[styles.rowBetween, { paddingTop: space.md, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.12)" }]}>
               <T v="mono" c={colors.textSecondary} style={{ fontSize: 12 }}>@{state.user.handle}</T>
               <T v="labelSm" c={colors.textSecondary}>Call it. Prove it.</T>
-            </View10>
+            </View11>
           </LinearGradient3>
-        </View10>
-      </View10>
+        </View11>
+      </View11>
 
-      <View10 style={{ gap: space.sm }}>
+      <View11 style={{ gap: space.sm }}>
         <T v="label" c={colors.textSecondary}>Card style</T>
         <ChipRow items={TEMPLATES} value={tpl} onChange={setTpl} small />
-      </View10>
+      </View11>
 
-      <View10 style={{ gap: space.md }}>
+      <View11 style={{ gap: space.md }}>
         <Btn title="Share image" icon="image-outline" size="lg" onPress={shareImage} />
-        <View10 style={{ flexDirection: "row", gap: space.md }}>
+        <View11 style={{ flexDirection: "row", gap: space.md }}>
           <Btn title="WhatsApp" icon="whatsapp" variant="secondary" full onPress={whatsapp} />
           <Btn title="Copy caption" icon="content-copy" variant="secondary" full onPress={copy} />
-        </View10>
+        </View11>
         <T v="bodySm" c={colors.textSecondary} style={{ textAlign: "center" }}>Share image opens your phone's share sheet, so you can post it to Instagram Stories or save it.</T>
-      </View10>
+      </View11>
     </Screen>;
 }
 var cardBoxBase = { padding: space.md, borderRadius: radius.md, backgroundColor: "rgba(8,12,21,0.55)", borderWidth: 1, borderColor: "rgba(255,255,255,0.08)", gap: 2 };
 var cardBox = { ...cardBoxBase, flex: 1 };
 
 // src/screens/GangsScreen.js
-import React12, { useState as useState9 } from "react";
-import { View as View11, Pressable as Pressable6 } from "react-native";
+import React13, { useState as useState10 } from "react";
+import { View as View12, Pressable as Pressable6 } from "react-native";
 import * as Clipboard2 from "expo-clipboard";
 async function copyInvite(gang, dispatch) {
   await Clipboard2.setStringAsync(`Join my gang "${gang.name}" on CallIt with code ${gang.code}`);
@@ -2234,7 +2409,7 @@ async function copyInvite(gang, dispatch) {
 }
 function GangSheet({ mode, onClose }) {
   const { state, dispatch } = useStore();
-  const [value, setValue] = useState9("");
+  const [value, setValue] = useState10("");
   const create = mode === "create";
   const v = value.trim();
   let error = null;
@@ -2268,7 +2443,7 @@ function GangSheet({ mode, onClose }) {
 }
 function GangsScreen({ navigation }) {
   const { state, dispatch } = useStore();
-  const [sheet, setSheet] = useState9(null);
+  const [sheet, setSheet] = useState10(null);
   const b = gangBattle;
   const homeLead = b.home.acc >= b.away.acc;
   return <Screen
@@ -2279,71 +2454,71 @@ function GangsScreen({ navigation }) {
         </>} />}
   >
       <Card style={{ gap: space.md }}>
-        <View11 style={styles.rowBetween}>
+        <View12 style={styles.rowBetween}>
           <Badge label="Weekly gang battle" />
           <T v="monoSm" c={colors.textSecondary}>Ends {b.ends}</T>
-        </View11>
-        <View11 style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-          <View11 style={{ flex: 1, gap: 2 }}>
+        </View12>
+        <View12 style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+          <View12 style={{ flex: 1, gap: 2 }}>
             <T v="title">{b.home.name}</T>
             <T v="mono" c={homeLead ? colors.onPrimaryContainer : colors.textSecondary}>{b.home.acc}% avg</T>
-          </View11>
-          <View11 style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border }}>
+          </View12>
+          <View12 style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border }}>
             <T v="labelSm" c={colors.textSecondary}>VS</T>
-          </View11>
-          <View11 style={{ flex: 1, gap: 2, alignItems: "flex-end" }}>
+          </View12>
+          <View12 style={{ flex: 1, gap: 2, alignItems: "flex-end" }}>
             <T v="title" style={{ textAlign: "right" }}>{b.away.name}</T>
             <T v="mono" c={!homeLead ? colors.onPrimaryContainer : colors.textSecondary}>{b.away.acc}% avg</T>
-          </View11>
-        </View11>
-        <View11 style={{ height: 8, borderRadius: 8, overflow: "hidden", flexDirection: "row", backgroundColor: colors.surfaceSecondary }}>
-          <View11 style={{ flex: b.home.acc, backgroundColor: colors.primary }} />
-          <View11 style={{ width: 2 }} />
-          <View11 style={{ flex: b.away.acc, backgroundColor: colors.borderStrong }} />
-        </View11>
+          </View12>
+        </View12>
+        <View12 style={{ height: 8, borderRadius: 8, overflow: "hidden", flexDirection: "row", backgroundColor: colors.surfaceSecondary }}>
+          <View12 style={{ flex: b.home.acc, backgroundColor: colors.primary }} />
+          <View12 style={{ width: 2 }} />
+          <View12 style={{ flex: b.away.acc, backgroundColor: colors.borderStrong }} />
+        </View12>
         <T v="bodySm" c={colors.textSecondary}>Your gang leads by {(b.home.acc - b.away.acc).toFixed(1)} pts. Resolved calls only count.</T>
       </Card>
 
-      <View11 style={{ gap: space.md }}>
+      <View12 style={{ gap: space.md }}>
         <SectionTitle title="My gangs" subtitle={`${state.gangs.length} gangs`} />
         {state.gangs.length ? state.gangs.map((g) => <Card key={g.id} onPress={() => navigation.navigate("GangDetail", { id: g.id })} style={{ gap: space.md }}>
-            <View11 style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
-              <View11 style={{ width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.primaryContainer, alignItems: "center", justifyContent: "center" }}>
+            <View12 style={{ flexDirection: "row", gap: space.md, alignItems: "center" }}>
+              <View12 style={{ width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.primaryContainer, alignItems: "center", justifyContent: "center" }}>
                 <Icon name="account-group" size={24} color={colors.onPrimaryContainer} />
-              </View11>
-              <View11 style={{ flex: 1, gap: 2 }}>
+              </View12>
+              <View12 style={{ flex: 1, gap: 2 }}>
                 <T v="title">{g.name}</T>
                 <T v="bodySm" c={colors.textSecondary}>{g.members} member{g.members === 1 ? "" : "s"} · weekly leader @{g.winner}</T>
-              </View11>
+              </View12>
               <Icon name="chevron-right" size={22} color={colors.textSecondary} />
-            </View11>
-            <View11 style={[styles.rowBetween, { paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }]}>
+            </View12>
+            <View12 style={[styles.rowBetween, { paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }]}>
               <T v="labelSm" c={colors.textSecondary}>Your rank: <T v="labelSm">#{g.yourRank} in gang</T></T>
               <Pressable6 onPress={() => copyInvite(g, dispatch)} hitSlop={8} style={styles.row}>
                 <Icon name="link-variant" size={15} color={colors.onPrimaryContainer} />
                 <T v="label" c={colors.onPrimaryContainer}>Copy invite</T>
               </Pressable6>
-            </View11>
+            </View12>
           </Card>) : <EmptyState icon="account-group-outline" title="No gangs yet" body="Create one for your hostel, office or watch-party crew." action="Create a gang" onAction={() => setSheet("create")} />}
-      </View11>
+      </View12>
 
-      <View11 style={{ gap: space.md }}>
+      <View12 style={{ gap: space.md }}>
         <SectionTitle title="Friend activity" />
         {friendActivity.map((a) => <Card key={a.id} style={{ flexDirection: "row", gap: space.md, alignItems: "flex-start" }}>
             <Avatar handle={a.user} size={36} />
-            <View11 style={{ flex: 1, gap: 2 }}>
+            <View12 style={{ flex: 1, gap: 2 }}>
               <T v="bodySm"><T v="label">@{a.user}</T> {a.text}</T>
               <T v="labelSm" c={colors.textSecondary}>{a.meta}</T>
-            </View11>
+            </View12>
           </Card>)}
-      </View11>
+      </View12>
       <GangSheet mode={sheet} onClose={() => setSheet(null)} />
     </Screen>;
 }
 function GangDetailScreen({ navigation, route }) {
   const { state, dispatch } = useStore();
   const g = state.gangs.find((x) => x.id === route.params?.id);
-  const [confirm, setConfirm] = useState9(false);
+  const [confirm, setConfirm] = useState10(false);
   if (!g) {
     return <Screen header={<Header onBack={() => navigation.goBack()} title="Gang" />}>
         <EmptyState icon="account-group-outline" title="You left this gang" action="Back to Gangs" onAction={() => navigation.goBack()} />
@@ -2352,53 +2527,53 @@ function GangDetailScreen({ navigation, route }) {
   const qs = state.questions.filter((q) => q.kind === "gang" && q.gangId === g.id);
   return <Screen header={<Header onBack={() => navigation.goBack()} title={g.name} subtitle={`${g.members} members \xB7 code ${g.code}`} right={<Btn title="Invite" icon="link-variant" size="sm" variant="tonal" onPress={() => copyInvite(g, dispatch)} />} />}>
       <Card style={{ gap: space.md }}>
-        <View11 style={styles.rowBetween}>
+        <View12 style={styles.rowBetween}>
           <T v="h3">Gang leaderboard</T>
           <Badge tone="warning" icon="fire" label="Weekly battle" />
-        </View11>
+        </View12>
         {g.board.map((m, i) => {
     const you = m.handle === state.user.handle;
-    return <View11 key={m.handle} style={[styles.rowBetween, { paddingVertical: space.sm, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }]}>
-              <View11 style={styles.row}>
+    return <View12 key={m.handle} style={[styles.rowBetween, { paddingVertical: space.sm, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }]}>
+              <View12 style={styles.row}>
                 <T v="mono" c={i === 0 ? colors.warning : colors.textSecondary} style={{ width: 24 }}>{String(i + 1).padStart(2, "0")}</T>
                 <Avatar handle={m.handle} size={32} ring={you ? colors.primary : null} />
                 <T v="label">@{m.handle}{you ? " (you)" : ""}</T>
-              </View11>
-              <View11 style={styles.row}>
+              </View12>
+              <View12 style={styles.row}>
                 <T v="mono" c={colors.yes}>{m.acc.toFixed(1)}%</T>
                 <T v="mono" c={colors.warning}>{m.streak}d</T>
-              </View11>
-            </View11>;
+              </View12>
+            </View12>;
   })}
       </Card>
 
-      <View11 style={{ gap: space.md }}>
+      <View12 style={{ gap: space.md }}>
         <SectionTitle title="Gang-only calls" action="Ask the gang" onAction={() => navigation.navigate("Ask")} />
         {qs.length ? qs.map((q) => <Card key={q.id} style={{ gap: space.md }}>
             <Badge label="Gang-only" />
             <T v="h3">{q.headline}</T>
             <CallPanel q={q} compact />
           </Card>) : <EmptyState icon="forum-outline" title="No gang calls yet" body="Ask something only your gang can call." action="Ask the gang" onAction={() => navigation.navigate("Ask")} />}
-      </View11>
+      </View12>
 
       {confirm ? <Card tone="secondary" style={{ gap: space.md }}>
           <T v="title">Leave {g.name}?</T>
           <T v="bodySm" c={colors.textSecondary}>Your calls stay on your profile. You can rejoin with the invite code.</T>
-          <View11 style={{ flexDirection: "row", gap: space.md }}>
+          <View12 style={{ flexDirection: "row", gap: space.md }}>
             <Btn title="Cancel" variant="secondary" full onPress={() => setConfirm(false)} />
             <Btn title="Leave gang" variant="tonal" full onPress={() => {
     dispatch({ type: "LEAVE_GANG", id: g.id });
     dispatch({ type: "TOAST", msg: `Left ${g.name}` });
     navigation.goBack();
   }} />
-          </View11>
+          </View12>
         </Card> : <Btn title="Leave gang" variant="ghost" icon="logout" size="sm" onPress={() => setConfirm(true)} />}
     </Screen>;
 }
 
 // src/screens/RanksScreen.js
-import React13, { useState as useState10 } from "react";
-import { View as View12 } from "react-native";
+import React14, { useState as useState11 } from "react";
+import { View as View13 } from "react-native";
 var SCOPES = ["National", "City", "Friends", "Weekly", "Monthly"];
 function metric(scope, r) {
   if (scope === "Weekly") return { main: `+${r.weekly} IQ`, sub: "this week" };
@@ -2407,21 +2582,21 @@ function metric(scope, r) {
 }
 function Podium({ top, scope, you }) {
   const order = [top[1], top[0], top[2]].filter(Boolean);
-  return <View12 style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
+  return <View13 style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
       {order.map((r) => {
     const first = r === top[0];
     const m = metric(scope, r);
     const isYou = r.handle === you;
-    return <View12 key={r.handle} style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: first ? space.lg : space.md, paddingHorizontal: 6, borderRadius: radius.lg, borderWidth: 1, borderColor: first ? colors.primary : isYou ? colors.borderStrong : colors.border, backgroundColor: first ? colors.primaryContainer : colors.surfaceCard }}>
+    return <View13 key={r.handle} style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: first ? space.lg : space.md, paddingHorizontal: 6, borderRadius: radius.lg, borderWidth: 1, borderColor: first ? colors.primary : isYou ? colors.borderStrong : colors.border, backgroundColor: first ? colors.primaryContainer : colors.surfaceCard }}>
             <T v="mono" c={first ? colors.warning : colors.textSecondary}>#{top.indexOf(r) + 1}</T>
             <Avatar handle={r.handle} size={first ? 56 : 46} ring={first ? colors.warning : isYou ? colors.primary : null} />
             <T v="label" numberOfLines={1}>@{r.handle}</T>
             <T v="mono" c={colors.onPrimaryContainer} style={{ fontSize: 12 }}>{m.main}</T>
             <T v="labelSm" c={colors.textSecondary} numberOfLines={1}>{scope === "Weekly" || scope === "Monthly" ? m.sub : `${r.acc.toFixed(1)}% acc`}</T>
             {isYou ? <T v="labelSm" c={colors.onPrimaryContainer}>You</T> : null}
-          </View12>;
+          </View13>;
   })}
-    </View12>;
+    </View13>;
 }
 function Row({ r, rank, scope, you, pinned }) {
   const m = metric(scope, r);
@@ -2429,21 +2604,21 @@ function Row({ r, rank, scope, you, pinned }) {
   return <Card style={[{ flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.md }, isYou && { borderColor: colors.primary, backgroundColor: pinned ? colors.primaryContainer : colors.surfaceCard }]}>
       <T v="mono" c={colors.textSecondary} style={{ width: 30 }}>#{rank}</T>
       <Avatar handle={r.handle} size={38} ring={isYou ? colors.primary : null} />
-      <View12 style={{ flex: 1, gap: 2 }}>
+      <View13 style={{ flex: 1, gap: 2 }}>
         <T v="labelLg" numberOfLines={1}>@{r.handle}{isYou ? " \xB7 you" : ""}</T>
         <T v="labelSm" c={colors.textSecondary} numberOfLines={1}>{r.city}</T>
-      </View12>
-      <View12 style={{ alignItems: "flex-end", gap: 2 }}>
+      </View13>
+      <View13 style={{ alignItems: "flex-end", gap: 2 }}>
         <T v="mono">{m.main}</T>
         <T v="labelSm" c={colors.textSecondary}>{m.sub}</T>
-      </View12>
+      </View13>
     </Card>;
 }
 function RanksScreen() {
   const { state } = useStore();
   const st = getStats(state);
-  const [scope, setScope] = useState10("National");
-  const [city, setCity] = useState10(state.user.city);
+  const [scope, setScope] = useState11("National");
+  const [city, setCity] = useState11(state.user.city);
   const you = state.user.handle;
   const pool = rankPool.map((r) => r.you ? { ...r, handle: you, city: state.user.city, iq: st.iq, acc: st.accuracy, resolved: st.resolved, weekly: st.iqThisWeek } : r);
   let list = pool;
@@ -2459,31 +2634,31 @@ function RanksScreen() {
 
       {list.length === 0 ? <EmptyState icon="map-marker-question-outline" title={`No ranked callers in ${city} yet`} body="Callers need 20 resolved calls to rank. Invite friends from your city to start a board." /> : <>
           {list.length >= 3 ? <Podium top={list.slice(0, 3)} scope={scope} you={you} /> : null}
-          <View12 style={{ gap: space.sm }}>
+          <View13 style={{ gap: space.sm }}>
             {list.slice(list.length >= 3 ? 3 : 0, 10).map((r, i) => <Row key={r.handle} r={r} rank={(list.length >= 3 ? 4 : 1) + i} scope={scope} you={you} />)}
-          </View12>
-          {scope === "Friends" ? <View12 style={{ gap: space.sm }}>
+          </View13>
+          {scope === "Friends" ? <View13 style={{ gap: space.sm }}>
               <T v="label" c={colors.textSecondary}>Suggested callers to follow</T>
               {pool.filter((r) => r.handle !== you && !state.following.includes(r.handle)).slice(0, 3).map((r) => <Card key={r.handle} style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.md }}>
                   <Avatar handle={r.handle} size={34} />
-                  <View12 style={{ flex: 1 }}>
+                  <View13 style={{ flex: 1 }}>
                     <T v="label">@{r.handle}</T>
                     <T v="labelSm" c={colors.textSecondary}>{r.city} · {fmtNum(r.iq)} IQ</T>
-                  </View12>
+                  </View13>
                   <FollowBtn handle={r.handle} />
                 </Card>)}
-            </View12> : null}
+            </View13> : null}
         </>}
 
       {
     /* "You" is always visible, even when outside the top 10 or not in this board */
   }
-      {!youVisible ? <View12 style={{ gap: space.sm }}>
+      {!youVisible ? <View13 style={{ gap: space.sm }}>
           <T v="label" c={colors.textSecondary}>Your position</T>
           {youIdx > -1 ? <Row r={list[youIdx]} rank={youIdx + 1} scope={scope} you={you} pinned /> : <Card style={{ borderColor: colors.primary }}>
               <T v="bodySm" c={colors.textSecondary}>{`You're ranked in ${state.user.city}. Switch city to see your spot.`}</T>
             </Card>}
-        </View12> : <Card tone="secondary" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+        </View13> : <Card tone="secondary" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
           <Avatar handle={you} size={34} ring={colors.primary} />
           <T v="bodySm" style={{ flex: 1 }}>You're <T v="label" c={colors.onPrimaryContainer}>#{youIdx + 1}</T> on the {scope.toLowerCase()} board{scope === "City" ? ` for ${city}` : ""}.</T>
         </Card>}
@@ -2491,8 +2666,8 @@ function RanksScreen() {
 }
 
 // src/screens/ProfileScreen.js
-import React14 from "react";
-import { View as View13, Share as Share3 } from "react-native";
+import React15 from "react";
+import { View as View14, Share as Share3 } from "react-native";
 var LEVEL_FLOORS = [0, 1100, 1300, 1700];
 function ProfileScreen({ navigation }) {
   const { state } = useStore();
@@ -2503,80 +2678,80 @@ function ProfileScreen({ navigation }) {
   const pct = next ? (st.iq - LEVEL_FLOORS[lvl]) / (next - LEVEL_FLOORS[lvl]) * 100 : 100;
   return <Screen tabBar header={<Header title="Profile" right={<IconBtn icon="cog-outline" label="Settings" onPress={() => navigation.navigate("Settings")} />} />}>
       <Card style={{ gap: space.lg }}>
-        <View13 style={{ flexDirection: "row", gap: space.lg, alignItems: "center" }}>
+        <View14 style={{ flexDirection: "row", gap: space.lg, alignItems: "center" }}>
           <Avatar handle={u.handle} size={76} ring={colors.primary} />
-          <View13 style={{ flex: 1, gap: 4 }}>
+          <View14 style={{ flex: 1, gap: 4 }}>
             <T v="h2" numberOfLines={1}>{u.name}</T>
             <Badge label={levels[lvl]} icon="star-four-points" />
             <T v="mono" c={colors.textSecondary} style={{ fontSize: 12 }}>@{u.handle} · {u.id}</T>
             <T v="bodySm" c={colors.textSecondary} numberOfLines={1}>{u.city} · {u.interests.slice(0, 2).join(" & ")} calls</T>
-          </View13>
-        </View13>
-        <View13 style={{ flexDirection: "row", paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border }}>
+          </View14>
+        </View14>
+        <View14 style={{ flexDirection: "row", paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border }}>
           {[
     [fmtNum(st.iq), "IQ", colors.onSurface],
     [`${st.accuracy.toFixed(1)}%`, "Accuracy", colors.yes],
     [st.resolved, "Resolved", colors.onSurface],
     [`${st.streak}d`, "Streak", colors.warning]
-  ].map(([v, l, c]) => <View13 key={l} style={{ flex: 1, alignItems: "center", gap: 2 }}>
+  ].map(([v, l, c]) => <View14 key={l} style={{ flex: 1, alignItems: "center", gap: 2 }}>
               <T v="h3" c={c} style={{ fontVariant: ["tabular-nums"] }}>{v}</T>
               <T v="labelSm" c={colors.textSecondary}>{l}</T>
-            </View13>)}
-        </View13>
-        <View13 style={{ flexDirection: "row", gap: space.md }}>
+            </View14>)}
+        </View14>
+        <View14 style={{ flexDirection: "row", gap: space.md }}>
           <Btn title="Share profile" icon="share-variant-outline" variant="secondary" full onPress={() => Share3.share({ message: `I'm @${u.handle} on CallIt \u2014 Prediction IQ ${st.iq}, ${st.accuracy.toFixed(1)}% accurate over ${st.resolved} calls. Think you can beat me?` }).catch(() => {
   })} />
           <Btn title="View calls" icon="chart-box-outline" full onPress={() => navigation.navigate("Calls")} />
-        </View13>
+        </View14>
       </Card>
 
       <Card style={{ gap: space.md }}>
-        <View13 style={styles.rowBetween}>
+        <View14 style={styles.rowBetween}>
           <T v="h3">Progression</T>
           <T v="mono" c={colors.textSecondary} style={{ fontSize: 12 }}>Level {lvl + 1} · {levels[lvl]}</T>
-        </View13>
+        </View14>
         <ProgressBar value={pct} height={10} />
-        <View13 style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {levels.map((l, i) => <View13 key={l} style={{ paddingVertical: 4, paddingHorizontal: 8, borderRadius: radius.full, backgroundColor: i === lvl ? colors.primaryContainer : "transparent", borderWidth: 1, borderColor: i === lvl ? colors.primary : colors.border }}>
+        <View14 style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {levels.map((l, i) => <View14 key={l} style={{ paddingVertical: 4, paddingHorizontal: 8, borderRadius: radius.full, backgroundColor: i === lvl ? colors.primaryContainer : "transparent", borderWidth: 1, borderColor: i === lvl ? colors.primary : colors.border }}>
               <T v="labelSm" c={i <= lvl ? colors.onSurface : colors.textMuted}>{l}</T>
-            </View13>)}
-        </View13>
+            </View14>)}
+        </View14>
         {next ? <T v="bodySm" c={colors.textSecondary}>{fmtNum(next - st.iq)} IQ to {levels[lvl + 1]}</T> : <T v="bodySm" c={colors.textSecondary}>Top level reached.</T>}
       </Card>
 
-      <View13 style={{ flexDirection: "row", gap: space.md }}>
+      <View14 style={{ flexDirection: "row", gap: space.md }}>
         <Card style={{ flex: 1, gap: 4 }}>
-          <View13 style={styles.row}><Icon name="shield-outline" size={16} color={colors.warning} /><T v="label" c={colors.warning}>Streak freeze</T></View13>
+          <View14 style={styles.row}><Icon name="shield-outline" size={16} color={colors.warning} /><T v="label" c={colors.warning}>Streak freeze</T></View14>
           <T v="h3">{st.freezes} shields</T>
           <T v="bodySm" c={colors.textSecondary}>Protects your {st.streak}-day streak</T>
         </Card>
         <Card style={{ flex: 1, gap: 4 }}>
-          <View13 style={styles.row}><Icon name="palette-outline" size={16} color={colors.onPrimaryContainer} /><T v="label" c={colors.onPrimaryContainer}>Card styles</T></View13>
+          <View14 style={styles.row}><Icon name="palette-outline" size={16} color={colors.onPrimaryContainer} /><T v="label" c={colors.onPrimaryContainer}>Card styles</T></View14>
           <T v="h3">4 unlocked</T>
           <T v="bodySm" c={colors.textSecondary}>For I Called It cards</T>
         </Card>
-      </View13>
+      </View14>
 
-      <View13 style={{ gap: space.md }}>
+      <View14 style={{ gap: space.md }}>
         <SectionTitle title="Achievement badges" subtitle={`${badges.filter((b) => b.unlocked).length} of ${badges.length} unlocked`} />
-        <View13 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          {badges.map((b) => <View13 key={b.id} style={{ flexBasis: "48%", flexGrow: 1, flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceCard, opacity: b.unlocked ? 1 : 0.55 }}>
-              <View13 style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: b.unlocked ? colors.primaryContainer : colors.surfaceSecondary }}>
+        <View14 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+          {badges.map((b) => <View14 key={b.id} style={{ flexBasis: "48%", flexGrow: 1, flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceCard, opacity: b.unlocked ? 1 : 0.55 }}>
+              <View14 style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: b.unlocked ? colors.primaryContainer : colors.surfaceSecondary }}>
                 <Icon name={b.unlocked ? b.icon : "lock-outline"} size={17} color={b.unlocked ? colors.onPrimaryContainer : colors.textMuted} />
-              </View13>
-              <View13 style={{ flex: 1 }}>
+              </View14>
+              <View14 style={{ flex: 1 }}>
                 <T v="label" numberOfLines={1}>{b.name}</T>
                 {!b.unlocked ? <T v="labelSm" c={colors.textMuted} numberOfLines={1}>{b.hint}</T> : null}
-              </View13>
-            </View13>)}
-        </View13>
-      </View13>
+              </View14>
+            </View14>)}
+        </View14>
+      </View14>
     </Screen>;
 }
 
 // src/screens/NotificationsScreen.js
-import React15 from "react";
-import { View as View14, Pressable as Pressable7 } from "react-native";
+import React16 from "react";
+import { View as View15, Pressable as Pressable7 } from "react-native";
 var META = {
   resolved: { icon: "check-decagram", color: colors.yes, bg: colors.yesContainer, label: "Prediction resolved" },
   missed: { icon: "close-circle-outline", color: colors.no, bg: colors.noContainer, label: "Prediction resolved" },
@@ -2597,7 +2772,7 @@ function NotificationsScreen({ navigation }) {
   };
   return <Screen header={<Header onBack={() => navigation.goBack()} title="Notifications" subtitle={unread ? `${unread} unread` : "All caught up"} right={unread ? <Btn title="Mark all read" size="sm" variant="ghost" onPress={() => dispatch({ type: "MARK_ALL_READ" })} /> : null} />}>
       {state.notifications.length === 0 ? <EmptyState icon="bell-outline" title="No notifications" /> : null}
-      <View14 style={{ gap: space.md }}>
+      <View15 style={{ gap: space.md }}>
         {state.notifications.map((n) => {
     const m = META[n.type] || META.debate;
     return <Pressable7
@@ -2605,42 +2780,42 @@ function NotificationsScreen({ navigation }) {
       onPress={() => n.invite ? dispatch({ type: "MARK_READ", id: n.id }) : open(n)}
       style={({ pressed }) => [{ flexDirection: "row", gap: space.md, padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: n.read ? colors.border : colors.primary, backgroundColor: pressed ? colors.surfaceElevated : colors.surfaceCard }]}
     >
-              <View14 style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: m.bg, alignItems: "center", justifyContent: "center" }}>
+              <View15 style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: m.bg, alignItems: "center", justifyContent: "center" }}>
                 <Icon name={m.icon} size={20} color={m.color} />
-              </View14>
-              <View14 style={{ flex: 1, gap: 3 }}>
-                <View14 style={styles.rowBetween}>
+              </View15>
+              <View15 style={{ flex: 1, gap: 3 }}>
+                <View15 style={styles.rowBetween}>
                   <T v="labelSm" c={m.color === colors.textSecondary ? colors.textSecondary : m.color}>{m.label}</T>
-                  <View14 style={styles.row}>
+                  <View15 style={styles.row}>
                     <T v="monoSm" c={colors.textSecondary}>{n.time}</T>
-                    {!n.read ? <View14 style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} /> : null}
-                  </View14>
-                </View14>
+                    {!n.read ? <View15 style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} /> : null}
+                  </View15>
+                </View15>
                 <T v="title">{n.title}</T>
                 <T v="bodySm" c={colors.textSecondary}>{n.body}</T>
-                {n.invite ? <View14 style={{ flexDirection: "row", gap: space.sm, marginTop: space.sm }}>
+                {n.invite ? <View15 style={{ flexDirection: "row", gap: space.sm, marginTop: space.sm }}>
                     <Btn title="Decline" size="sm" variant="secondary" full onPress={() => dispatch({ type: "INVITE_RESPONSE", nid: n.id, accept: false })} />
                     <Btn title="Join gang" size="sm" full onPress={() => {
       dispatch({ type: "INVITE_RESPONSE", nid: n.id, accept: true });
       dispatch({ type: "TOAST", msg: `Joined ${n.invite.name}` });
     }} />
-                  </View14> : null}
-              </View14>
+                  </View15> : null}
+              </View15>
             </Pressable7>;
   })}
-      </View14>
+      </View15>
     </Screen>;
 }
 
 // src/screens/SettingsScreen.js
-import React16, { useState as useState11 } from "react";
-import { View as View15, Switch, Pressable as Pressable8 } from "react-native";
+import React17, { useState as useState12 } from "react";
+import { View as View16, Switch, Pressable as Pressable8 } from "react-native";
 function Row2({ icon, label, value, onPress, right, last }) {
   return <Pressable8 disabled={!onPress} onPress={onPress} style={({ pressed }) => [styles.rowBetween, { paddingVertical: 14, paddingHorizontal: space.lg, borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.border, backgroundColor: pressed ? colors.surfaceElevated : "transparent" }]}>
-      <View15 style={[styles.row, { gap: space.md, flexShrink: 1 }]}>
+      <View16 style={[styles.row, { gap: space.md, flexShrink: 1 }]}>
         <Icon name={icon} size={19} color={colors.textSecondary} />
         <T v="body" numberOfLines={1}>{label}</T>
-      </View15>
+      </View16>
       {right || (value ? <T v="bodySm" c={colors.textSecondary} numberOfLines={1} style={{ maxWidth: 170 }}>{value}</T> : onPress ? <Icon name="chevron-right" size={20} color={colors.textMuted} /> : null)}
     </Pressable8>;
 }
@@ -2648,14 +2823,14 @@ function Toggle({ value, onChange }) {
   return <Switch value={value} onValueChange={onChange} trackColor={{ false: colors.borderStrong, true: colors.primary }} thumbColor="#FFFFFF" activeThumbColor="#FFFFFF" ios_backgroundColor={colors.borderStrong} />;
 }
 function Group({ title, children }) {
-  return <View15 style={{ gap: space.sm }}>
+  return <View16 style={{ gap: space.sm }}>
       <T v="label" c={colors.textSecondary} style={{ paddingHorizontal: 4 }}>{title}</T>
-      <View15 style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceCard, overflow: "hidden" }}>{children}</View15>
-    </View15>;
+      <View16 style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceCard, overflow: "hidden" }}>{children}</View16>
+    </View16>;
 }
 function SettingsScreen({ navigation }) {
   const { state, dispatch } = useStore();
-  const [confirmReset, setConfirmReset] = useState11(false);
+  const [confirmReset, setConfirmReset] = useState12(false);
   const u = state.user;
   const set = (key) => (value) => dispatch({ type: "SETTING", key, value });
   const phone = u.phone ? `+91 \u2022\u2022\u2022\u2022\u2022 \u2022${u.phone.slice(-4)}` : "Not added";
@@ -2679,7 +2854,7 @@ function SettingsScreen({ navigation }) {
       </Group>
 
       <Card tone="secondary" style={{ gap: 6 }}>
-        <View15 style={styles.row}><Icon name="information-outline" size={17} color={colors.onPrimaryContainer} /><T v="label" c={colors.onPrimaryContainer}>About this prototype</T></View15>
+        <View16 style={styles.row}><Icon name="information-outline" size={17} color={colors.onPrimaryContainer} /><T v="label" c={colors.onPrimaryContainer}>About this prototype</T></View16>
         <T v="bodySm" c={colors.textSecondary}>Crowd numbers, cities and leaderboards are sample data. CallIt is free and money-free: there are no stakes, coins or payouts. Prediction IQ only counts objectively resolved calls.</T>
       </Card>
 
@@ -2691,10 +2866,10 @@ function SettingsScreen({ navigation }) {
       {confirmReset ? <Card style={{ gap: space.md, borderColor: colors.warning }}>
           <T v="title">Reset the demo?</T>
           <T v="bodySm" c={colors.textSecondary}>Clears your calls, takes and gangs from this session and starts onboarding again.</T>
-          <View15 style={{ flexDirection: "row", gap: space.md }}>
+          <View16 style={{ flexDirection: "row", gap: space.md }}>
             <Btn title="Cancel" variant="secondary" full onPress={() => setConfirmReset(false)} />
             <Btn title="Reset" variant="tonal" full onPress={() => dispatch({ type: "RESET" })} />
-          </View15>
+          </View16>
         </Card> : null}
 
       <T v="monoSm" c={colors.textMuted} style={{ textAlign: "center" }}>CallIt prototype · v0.1.0 · Expo SDK 58</T>
@@ -2702,13 +2877,13 @@ function SettingsScreen({ navigation }) {
 }
 
 // src/screens/AdminScreen.js
-import React17, { useState as useState12 } from "react";
-import { View as View16, Switch as Switch2 } from "react-native";
+import React18, { useState as useState13 } from "react";
+import { View as View17, Switch as Switch2 } from "react-native";
 var TABS2 = ["Overview", "Resolve", "Moderation", "Brand Pulse"];
 function ResolveSheet({ q, onClose }) {
   const { state, dispatch } = useStore();
-  const [outcome, setOutcome] = useState12("YES");
-  const [evidence, setEvidence] = useState12("");
+  const [outcome, setOutcome] = useState13("YES");
+  const [evidence, setEvidence] = useState13("");
   if (!q) return <Sheet visible={false} onClose={onClose} title="" />;
   const ok = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(evidence.trim());
   const mine = state.calls[q.id];
@@ -2720,16 +2895,16 @@ function ResolveSheet({ q, onClose }) {
     onClose();
   };
   return <Sheet visible={!!q} onClose={onClose} title="Resolve call" subtitle={`"${q.headline}"`}>
-      {q.resolution ? <View16 style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border, gap: 2 }}>
+      {q.resolution ? <View17 style={{ padding: space.md, borderRadius: radius.md, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border, gap: 2 }}>
           <T v="label" c={colors.onPrimaryContainer}>Resolution rule</T>
           <T v="bodySm">{q.resolution.rule}</T>
           <T v="labelSm" c={colors.textSecondary}>Expected source: {q.resolution.source}</T>
-        </View16> : null}
-      <View16 style={{ gap: 6 }}>
+        </View17> : null}
+      <View17 style={{ gap: 6 }}>
         <T v="label" c={colors.onSurfaceSecondary}>Final outcome</T>
         <Segmented options={[{ value: "YES", label: "YES", icon: "check" }, { value: "NO", label: "NO", icon: "close" }, { value: "VOID", label: "Void", icon: "cancel" }]} value={outcome} onChange={setOutcome} />
         <T v="bodySm" c={colors.textSecondary}>{outcome === "VOID" ? "Use Void when the event was cancelled or the rule can\u2019t be applied. Nobody gains or loses IQ." : `Updates ${fmtNum(q.total)} Prediction IQ scores and notifies every caller.`}</T>
-      </View16>
+      </View17>
       <Field label="Evidence URL" value={evidence} onChangeText={setEvidence} placeholder="e.g. bcci.tv/match-centre/semi-final" autoCapitalize="none" keyboardType="url" error={evidence && !ok ? "Enter a public URL, e.g. bcci.tv/\u2026" : null} hint="Required. Shown on every resolved card." />
       {mine ? <Badge tone="neutral" icon="account" label={`Demo tip: you called ${mine.choice} on this one`} /> : null}
       <Btn title={outcome === "VOID" ? "Void this call" : `Confirm ${outcome}`} disabled={!ok} onPress={submit} />
@@ -2737,15 +2912,15 @@ function ResolveSheet({ q, onClose }) {
 }
 function ScheduleSheet({ visible, onClose }) {
   const { dispatch } = useStore();
-  const [headline, setHeadline] = useState12("");
-  const [category, setCategory] = useState12("Cricket");
+  const [headline, setHeadline] = useState13("");
+  const [category, setCategory] = useState13("Cricket");
   const valid = headline.trim().length >= 10 && headline.trim().endsWith("?");
   return <Sheet visible={visible} onClose={onClose} title="Schedule a national call" subtitle="Adds to today's India Pulse deck">
       <Field label="Question" value={headline} onChangeText={setHeadline} placeholder="Will India win the toss tonight?" max={120} error={headline && !valid ? 'At least 10 characters, ending with "?"' : null} />
-      <View16 style={{ gap: 6 }}>
+      <View17 style={{ gap: 6 }}>
         <T v="label" c={colors.onSurfaceSecondary}>Category</T>
         <ChipRow items={CATEGORIES} value={category} onChange={setCategory} small />
-      </View16>
+      </View17>
       <Btn title="Schedule for 7:00 PM IST" disabled={!valid} onPress={() => {
     dispatch({ type: "SCHEDULE_CALL", q: { headline: headline.trim(), category, desc: "Scheduled by the CallIt team.", resolution: { rule: "Resolved by the CallIt team with a public source.", source: "Official source" } } });
     dispatch({ type: "TOAST", msg: "Scheduled \xB7 it\u2019s now in the Pulse deck" });
@@ -2756,16 +2931,16 @@ function ScheduleSheet({ visible, onClose }) {
 }
 function AdminScreen({ navigation }) {
   const { state, dispatch } = useStore();
-  const [tab2, setTab] = useState12("Overview");
-  const [resolving, setResolving] = useState12(null);
-  const [scheduling, setScheduling] = useState12(false);
+  const [tab2, setTab] = useState13("Overview");
+  const [resolving, setResolving] = useState13(null);
+  const [scheduling, setScheduling] = useState13(false);
   const resolvable = state.questions.filter((q) => q.status === "open" && !q.opinion && ["daily", "live", "debate", "gang"].includes(q.kind));
   const resolvedToday = state.questions.filter((q) => q.date === "Today" && (q.status === "resolved" || q.status === "void"));
   return <Screen header={<Header onBack={() => navigation.goBack()} title="CallIt Admin" subtitle="Operations console · demo data" right={<Btn title="Schedule" icon="plus" size="sm" onPress={() => setScheduling(true)} />} />}>
       <ChipRow items={TABS2} value={tab2} onChange={setTab} small />
 
       {tab2 === "Overview" ? <>
-          <View16 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
+          <View17 style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
             {adminMetrics.map((m) => <Card key={m.label} style={{ flexBasis: "47%", flexGrow: 1, gap: 4 }}>
                 <T v="labelSm" c={colors.textSecondary}>{m.label}</T>
                 <T v="h2" style={{ fontVariant: ["tabular-nums"] }}>{m.value}</T>
@@ -2776,45 +2951,45 @@ function AdminScreen({ navigation }) {
               <T v="h2" c={colors.warning}>{state.moderation.length}</T>
               <T v="labelSm" c={colors.textSecondary}>Median SLA 18m</T>
             </Card>
-          </View16>
+          </View17>
           <Card style={{ gap: space.sm }} onPress={() => setTab("Resolve")}>
-            <View16 style={styles.rowBetween}><T v="title">Awaiting resolution</T><T v="mono" c={colors.onPrimaryContainer}>{resolvable.length}</T></View16>
+            <View17 style={styles.rowBetween}><T v="title">Awaiting resolution</T><T v="mono" c={colors.onPrimaryContainer}>{resolvable.length}</T></View17>
             <T v="bodySm" c={colors.textSecondary}>Every resolution needs a public evidence URL before Prediction IQ updates.</T>
           </Card>
           <T v="labelSm" c={colors.textMuted}>Sample operational metrics · zero real-money or wagering flows.</T>
         </> : null}
 
-      {tab2 === "Resolve" ? <View16 style={{ gap: space.md }}>
+      {tab2 === "Resolve" ? <View17 style={{ gap: space.md }}>
           {resolvable.length ? resolvable.map((q) => <Card key={q.id} style={{ gap: space.sm }}>
-              <View16 style={styles.rowBetween}>
+              <View17 style={styles.rowBetween}>
                 <T v="labelSm" c={colors.textSecondary}>{q.category} · {q.kind}</T>
                 <T v="monoSm" c={colors.textSecondary}>{fmtNum(q.total)} calls</T>
-              </View16>
+              </View17>
               <T v="title">{q.headline}</T>
               {q.resolution ? <T v="labelSm" c={colors.textSecondary}>Source: {q.resolution.source}</T> : null}
-              <View16 style={styles.rowBetween}>
-                {state.calls[q.id] ? <Badge tone="neutral" label={`You called ${state.calls[q.id].choice}`} /> : <View16 />}
+              <View17 style={styles.rowBetween}>
+                {state.calls[q.id] ? <Badge tone="neutral" label={`You called ${state.calls[q.id].choice}`} /> : <View17 />}
                 <Btn title="Resolve" icon="gavel" size="sm" variant="tonal" onPress={() => setResolving(q)} />
-              </View16>
+              </View17>
             </Card>) : <EmptyState icon="check-all" title="Nothing to resolve" body="All open predictions are resolved." />}
-          {resolvedToday.length ? <View16 style={{ gap: space.sm }}>
+          {resolvedToday.length ? <View17 style={{ gap: space.sm }}>
               <T v="label" c={colors.textSecondary}>Resolved this session</T>
               {resolvedToday.map((q) => <Card key={q.id} tone="secondary" style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
                   <Badge tone={q.status === "void" ? "neutral" : q.outcome === "YES" ? "yes" : "no"} label={q.status === "void" ? "VOID" : q.outcome} />
                   <T v="bodySm" style={{ flex: 1 }} numberOfLines={2}>{q.headline}</T>
                 </Card>)}
-            </View16> : null}
-        </View16> : null}
+            </View17> : null}
+        </View17> : null}
 
-      {tab2 === "Moderation" ? <View16 style={{ gap: space.md }}>
+      {tab2 === "Moderation" ? <View17 style={{ gap: space.md }}>
           {state.moderation.length ? state.moderation.map((m) => <Card key={m.id} style={{ gap: space.sm }}>
-              <View16 style={styles.rowBetween}>
+              <View17 style={styles.rowBetween}>
                 <Badge tone={m.qid ? "primary" : "warning"} label={m.kind} />
                 <T v="labelSm" c={colors.textSecondary}>@{m.who}</T>
-              </View16>
+              </View17>
               <T v="body">{m.text}</T>
-              <View16 style={styles.row}><Icon name="flag-outline" size={14} color={colors.textSecondary} /><T v="labelSm" c={colors.textSecondary}>{m.reason}</T></View16>
-              <View16 style={{ flexDirection: "row", gap: space.sm, marginTop: 4 }}>
+              <View17 style={styles.row}><Icon name="flag-outline" size={14} color={colors.textSecondary} /><T v="labelSm" c={colors.textSecondary}>{m.reason}</T></View17>
+              <View17 style={{ flexDirection: "row", gap: space.sm, marginTop: 4 }}>
                 {m.qid ? <>
                     <Btn title="Reject" size="sm" variant="secondary" full onPress={() => {
     dispatch({ type: "MODERATE", id: m.id, decision: "reject" });
@@ -2834,20 +3009,20 @@ function AdminScreen({ navigation }) {
     dispatch({ type: "TOAST", msg: "Removed \xB7 user warned" });
   }} />
                   </>}
-              </View16>
+              </View17>
             </Card>) : <EmptyState icon="shield-check-outline" title="Queue is clear" body="New reports and user questions appear here." />}
-        </View16> : null}
+        </View17> : null}
 
-      {tab2 === "Brand Pulse" ? <View16 style={{ gap: space.md }}>
+      {tab2 === "Brand Pulse" ? <View17 style={{ gap: space.md }}>
           {state.campaigns.map((c) => <Card key={c.id} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-              <View16 style={{ flex: 1, gap: 2 }}>
+              <View17 style={{ flex: 1, gap: 2 }}>
                 <T v="title">{c.brand} · {c.title}</T>
                 <T v="labelSm" c={colors.textSecondary}>{c.calls} sample calls · {c.ctr} CTR · {c.active ? "Active" : "Paused"}</T>
-              </View16>
+              </View17>
               <Switch2 value={c.active} onValueChange={() => dispatch({ type: "TOGGLE_CAMPAIGN", id: c.id })} trackColor={{ false: colors.borderStrong, true: colors.primary }} thumbColor="#FFFFFF" activeThumbColor="#FFFFFF" />
             </Card>)}
           <T v="labelSm" c={colors.textMuted}>Pause Nimbus Phones and the sponsored card disappears from the Pulse tab.</T>
-        </View16> : null}
+        </View17> : null}
 
       <ResolveSheet q={resolving} onClose={() => setResolving(null)} />
       <ScheduleSheet visible={scheduling} onClose={() => setScheduling(false)} />
@@ -2866,7 +3041,7 @@ var TABS3 = {
 };
 function CallItTabBar({ state, navigation }) {
   const insets = useSafeAreaInsets4();
-  return <View17 style={{ flexDirection: "row", height: TAB_BAR_HEIGHT + insets.bottom, paddingBottom: insets.bottom, backgroundColor: colors.surfaceSecondary, borderTopWidth: 1, borderTopColor: colors.border }}>
+  return <View18 style={{ flexDirection: "row", height: TAB_BAR_HEIGHT + insets.bottom, paddingBottom: insets.bottom, backgroundColor: colors.surfaceSecondary, borderTopWidth: 1, borderTopColor: colors.border }}>
       {state.routes.map((route, index) => {
     const focused = state.index === index;
     const [off, on] = TABS3[route.name];
@@ -2878,13 +3053,13 @@ function CallItTabBar({ state, navigation }) {
       }
     };
     return <Pressable9 key={route.key} onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={route.name} style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 4 }}>
-            <View17 style={{ paddingHorizontal: 14, paddingVertical: 3, borderRadius: radius.full, backgroundColor: focused ? colors.primaryContainer : "transparent" }}>
+            <View18 style={{ paddingHorizontal: 14, paddingVertical: 3, borderRadius: radius.full, backgroundColor: focused ? colors.primaryContainer : "transparent" }}>
               <Icon name={focused ? on : off} size={21} color={focused ? colors.onPrimaryContainer : colors.textSecondary} />
-            </View17>
+            </View18>
             <T v="labelSm" c={focused ? colors.onSurface : colors.textSecondary}>{route.name}</T>
           </Pressable9>;
   })}
-    </View17>;
+    </View18>;
 }
 function Tabs() {
   return <Tab.Navigator tabBar={(props) => <CallItTabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.background } }}>
@@ -2901,10 +3076,10 @@ var navTheme = {
 };
 function Root() {
   const { state } = useStore();
-  useEffect6(() => {
+  useEffect7(() => {
     setHapticsEnabled(state.settings.haptics);
   }, [state.settings.haptics]);
-  return <View17 style={{ flex: 1, backgroundColor: colors.background }}>
+  return <View18 style={{ flex: 1, backgroundColor: colors.background }}>
       <NavigationContainer theme={navTheme}>
         <Stack.Navigator screenOptions={{ headerShown: false, animation: "slide_from_right", contentStyle: { backgroundColor: colors.background } }}>
           {!state.onboarded ? <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ animation: "fade" }} /> : <>
@@ -2922,7 +3097,7 @@ function Root() {
         </Stack.Navigator>
       </NavigationContainer>
       <Toast toast={state.toast} />
-    </View17>;
+    </View18>;
 }
 function App() {
   const [loaded] = useFonts({ Inter_400Regular, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, JetBrainsMono_600SemiBold });
@@ -2930,9 +3105,9 @@ function App() {
       <StatusBar style="light" />
       {loaded ? <StoreProvider>
           <Root />
-        </StoreProvider> : <View17 style={{ flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center", gap: space.md }}>
+        </StoreProvider> : <View18 style={{ flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center", gap: space.md }}>
           <ActivityIndicator color={colors.primary} />
-        </View17>}
+        </View18>}
     </SafeAreaProvider>;
 }
 export {

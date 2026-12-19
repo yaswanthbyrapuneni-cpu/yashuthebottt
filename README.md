@@ -69,8 +69,14 @@ real images, analytics, and swapping sample data for live data.
 ## Expo Snack copy
 
 `snack/App.js` is the same app bundled into a single file (generated with esbuild, packages kept external)
-so Expo Snack can load it from one URL. Edit the files in `src/`, then regenerate:
+so Expo Snack can load it from one URL. Snack's package server can't build `react-native-screens` for SDK 58,
+so the Snack copy swaps React Navigation for `snack-shims/react-navigation.js` (a small drop-in with the same API
+subset). The real app keeps React Navigation. Edit the files in `src/`, then regenerate:
 
 ```bash
-npx esbuild App.js --bundle --format=esm --packages=external --jsx=preserve --loader:.js=jsx --outfile=snack/App.js
+npx esbuild App.js --bundle --format=esm --packages=external --jsx=preserve --loader:.js=jsx \
+  --alias:@react-navigation/native=./snack-shims/react-navigation.js \
+  --alias:@react-navigation/native-stack=./snack-shims/react-navigation.js \
+  --alias:@react-navigation/bottom-tabs=./snack-shims/react-navigation.js \
+  --outfile=snack/App.js
 ```

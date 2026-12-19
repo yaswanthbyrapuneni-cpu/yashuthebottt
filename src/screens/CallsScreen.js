@@ -1,38 +1,45 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import Svg, { Path, Circle, Line, Defs, LinearGradient as SvgGrad, Stop } from 'react-native-svg';
 import { colors, space, CATEGORIES, fonts } from '../theme';
 import { T, Screen, Header, Logo, Card, Badge, Btn, ChipRow, ProgressBar, EmptyState, styles as s } from '../ui';
 import { useStore, getStats, fmtNum } from '../store';
 import { accuracyTrend, mastery } from '../data';
 import { StatTile, convictionLabel } from '../components';
 
+// Line chart drawn with plain Views (no SVG dependency, works everywhere incl. Expo Snack)
 function TrendChart({ points }) {
   const [w, setW] = useState(0);
   const h = 120;
   const min = Math.min(...points.map((p) => p.value)) - 2;
   const max = Math.max(...points.map((p) => p.value)) + 2;
   const xy = points.map((p, i) => [(i / (points.length - 1)) * (w - 16) + 8, h - ((p.value - min) / (max - min)) * (h - 16) - 8]);
-  const line = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-  const area = `${line} L${xy[xy.length - 1]?.[0] || 0},${h} L${xy[0]?.[0] || 0},${h} Z`;
   return (
     <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: space.sm }}>
-      {w > 0 ? (
-        <Svg width={w} height={h}>
-          <Defs>
-            <SvgGrad id="fill" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={colors.primary} stopOpacity="0.28" />
-              <Stop offset="1" stopColor={colors.primary} stopOpacity="0" />
-            </SvgGrad>
-          </Defs>
-          {[0.33, 0.66].map((f) => <Line key={f} x1="0" x2={w} y1={h * f} y2={h * f} stroke={colors.border} strokeDasharray="4 6" />)}
-          <Path d={area} fill="url(#fill)" />
-          <Path d={line} stroke={colors.primary} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="round" />
-          {xy.map(([x, y], i) => (
-            <Circle key={i} cx={x} cy={y} r={i === xy.length - 1 ? 5.5 : 3.5} fill={i === xy.length - 1 ? colors.yes : colors.primary} stroke={colors.surfaceCard} strokeWidth={2} />
-          ))}
-        </Svg>
-      ) : <View style={{ height: h }} />}
+      <View style={{ height: h }}>
+        {w > 0 ? (
+          <>
+            {[0.33, 0.66].map((f) => (
+              <View key={f} style={{ position: 'absolute', left: 0, right: 0, top: h * f, borderTopWidth: 1, borderColor: colors.border, borderStyle: 'dashed' }} />
+            ))}
+            {xy.map(([x, y], i) => (
+              <View key={`bar${i}`} style={{ position: 'absolute', left: x - 7, width: 14, top: y, bottom: 0, borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: 'rgba(124,92,255,0.12)' }} />
+            ))}
+            {xy.slice(1).map(([x2, y2], i) => {
+              const [x1, y1] = xy[i];
+              const len = Math.hypot(x2 - x1, y2 - y1);
+              const angle = Math.atan2(y2 - y1, x2 - x1);
+              return (
+                <View key={`seg${i}`} style={{ position: 'absolute', left: (x1 + x2) / 2 - len / 2, top: (y1 + y2) / 2 - 1.25, width: len, height: 2.5, borderRadius: 2, backgroundColor: colors.primary, transform: [{ rotate: `${angle}rad` }] }} />
+              );
+            })}
+            {xy.map(([x, y], i) => {
+              const last = i === xy.length - 1;
+              const r = last ? 6 : 4.5;
+              return <View key={`dot${i}`} style={{ position: 'absolute', left: x - r, top: y - r, width: r * 2, height: r * 2, borderRadius: r, backgroundColor: last ? colors.yes : colors.primary, borderWidth: 2, borderColor: colors.surfaceCard }} />;
+            })}
+          </>
+        ) : null}
+      </View>
       <View style={s.rowBetween}>
         {points.map((p, i) => <T key={p.label} v="monoSm" c={i === points.length - 1 ? colors.yes : colors.textSecondary} style={{ fontFamily: fonts.mono }}>{p.label}</T>)}
       </View>
