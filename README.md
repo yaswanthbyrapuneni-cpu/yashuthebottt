@@ -65,3 +65,12 @@ src/data.js            sample data
 
 Backend (auth with real OTP, calls API, resolution jobs), persistence, push notifications,
 real images, analytics, and swapping sample data for live data.
+
+## Expo Snack copy
+
+`snack/App.js` is the same app bundled into a single file (generated with esbuild, packages kept external)
+so Expo Snack can load it from one URL. Edit the files in `src/`, then regenerate:
+
+```bash
+npx esbuild App.js --bundle --format=esm --packages=external --jsx=preserve --loader:.js=jsx --outfile=snack/App.js
+```
